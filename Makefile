@@ -16,14 +16,29 @@ VERSION  ?= dev
 LDFLAGS       := -X maiclock/internal/app.version=$(VERSION)
 RELEASE_FLAGS := -trimpath -ldflags "-s -w $(LDFLAGS)"
 
-# The scaffold is pure Go, so cross builds use CGO_ENABLED=0. This will change
-# once CGo-dependent UI/tray code lands (see README.md, "Native dependencies").
+UNAME_S := $(shell uname -s 2>/dev/null || echo Unknown)
+ifeq ($(UNAME_S),Linux)
+SYSROOT_BIN := $(CURDIR)/.cache/gio-sysroot/bin
+export PATH := $(SYSROOT_BIN):$(PATH)
+SYSROOT_DEP := ensure-sysroot
+else
+SYSROOT_DEP :=
+endif
+
+# Cross builds use CGO_ENABLED=0 across targets (`internal/ui` falls back to
+# a stub where Gio requires CGo, while native Windows Gio builds work with or
+# without CGo).
 CROSS_CGO     ?= 0
 CROSS_TARGETS ?= linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: all check fmt fmt-check vet test build release run cross clean
+.PHONY: all check fmt fmt-check vet test build release run cross clean ensure-sysroot
 
 all: check
+
+ensure-sysroot:
+ifeq ($(UNAME_S),Linux)
+	@./scripts/ensure-gio-sysroot.sh
+endif
 
 ## check: formatting, vet, tests and a host build (run before committing)
 check: fmt-check vet test build
@@ -37,18 +52,18 @@ fmt-check:
 	@out="$$($(GOFMT) -l .)"; \
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
-vet:
+vet: $(SYSROOT_DEP)
 	$(GO) vet ./...
 
-test:
+test: $(SYSROOT_DEP)
 	$(GO) test ./...
 
 ## build: host debug build -> bin/maiclock
-build:
+build: $(SYSROOT_DEP)
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(EXE)$(shell $(GO) env GOEXE) ./cmd/app
 
 ## release: stripped host build -> bin/maiclock
-release:
+release: $(SYSROOT_DEP)
 	$(GO) build $(RELEASE_FLAGS) -o $(BIN_DIR)/$(EXE)$(shell $(GO) env GOEXE) ./cmd/app
 
 run: build

@@ -1,3 +1,8 @@
 # icons
 
-App/tray icon files (PNG/ICO as required by the tray and packaging). In-app icons are drawn as Gio vector paths in code, not stored here. Added in Phases 5 and 11.
+App/tray icon files embedded for the system tray and packaging:
+
+- `tray.png` — 32x32 RGBA PNG tray icon (used on Linux and macOS)
+- `tray.ico` — 32x32 32-bit BGRA ICO tray icon (used on Windows)
+
+In-app icons are drawn as Gio vector paths in code, not stored here. Packaging icons are added in Phase 11.

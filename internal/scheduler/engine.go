@@ -145,6 +145,20 @@ func (e *Engine) RemoveTimer(id string) bool {
 	return true
 }
 
+// UpdateTimer validates and replaces an existing timer in place.
+func (e *Engine) UpdateTimer(t model.Timer) error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	i := e.timerIdx(t.ID)
+	if i < 0 {
+		return fmt.Errorf("%w: timer %q", ErrNotFound, t.ID)
+	}
+	t.EndAt = wall(t.EndAt)
+	e.timers[i] = t
+	return nil
+}
+
 // Timers returns a copy in insertion order.
 func (e *Engine) Timers() []model.Timer { return append([]model.Timer(nil), e.timers...) }
 
@@ -223,6 +237,16 @@ func (e *Engine) ResetTimer(id string) error {
 		return err
 	}
 	t.State, t.Remaining, t.EndAt = model.StateIdle, t.Total, time.Time{}
+	return nil
+}
+
+// RestartTimer immediately starts any timer from its full Total duration.
+func (e *Engine) RestartTimer(id string, now time.Time) error {
+	t, err := e.timerFor(id, model.StateIdle, model.StateRunning, model.StatePaused, model.StateFinished)
+	if err != nil {
+		return err
+	}
+	t.State, t.Remaining, t.EndAt = model.StateRunning, t.Total, wall(now).Add(t.Total)
 	return nil
 }
 

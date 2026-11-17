@@ -426,3 +426,73 @@ func TestSnapshotsValidate(t *testing.T) {
 		t.Fatalf("engine state no longer persistable: %v", err)
 	}
 }
+
+func TestUpdateTimer(t *testing.T) {
+	e := NewEngine(time.UTC, 0)
+	_ = e.AddTimer(timer(t, "a", time.Minute))
+	_ = e.AddTimer(timer(t, "b", 2*time.Minute))
+
+	updated := timer(t, "a", 5*time.Minute)
+	updated.Label = "Renamed"
+	if err := e.UpdateTimer(updated); err != nil {
+		t.Fatalf("UpdateTimer error = %v", err)
+	}
+	got := e.Timers()
+	if len(got) != 2 || got[0].ID != "a" || got[0].Label != "Renamed" || got[0].Total != 5*time.Minute {
+		t.Fatalf("unexpected timers after UpdateTimer: %+v", got)
+	}
+	if err := e.UpdateTimer(timer(t, "missing", time.Minute)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateTimer(missing) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRestartTimer(t *testing.T) {
+	e := NewEngine(time.UTC, 0)
+	base := at(time.UTC, 2026, 1, 1, 12, 0, 0)
+	_ = e.AddTimer(timer(t, "t", 5*time.Minute))
+
+	// Idle -> running with full duration.
+	if err := e.RestartTimer("t", base); err != nil {
+		t.Fatalf("RestartTimer(idle): %v", err)
+	}
+	tm := mustTimer(e, "t")
+	if tm.State != model.StateRunning || tm.Remaining != 5*time.Minute || !tm.EndAt.Equal(base.Add(5*time.Minute)) {
+		t.Fatalf("after restart from idle: %+v", tm)
+	}
+
+	// Running -> restarted cleanly from new "now".
+	if err := e.RestartTimer("t", base.Add(2*time.Minute)); err != nil {
+		t.Fatalf("RestartTimer(running): %v", err)
+	}
+	tm = mustTimer(e, "t")
+	if tm.State != model.StateRunning || !tm.EndAt.Equal(base.Add(7*time.Minute)) {
+		t.Fatalf("after restart from running: %+v", tm)
+	}
+
+	// Paused -> restarts from full 5m, not paused remaining.
+	_ = e.PauseTimer("t", base.Add(3*time.Minute))
+	if err := e.RestartTimer("t", base.Add(4*time.Minute)); err != nil {
+		t.Fatalf("RestartTimer(paused): %v", err)
+	}
+	tm = mustTimer(e, "t")
+	if tm.State != model.StateRunning || tm.Remaining != 5*time.Minute || !tm.EndAt.Equal(base.Add(9*time.Minute)) {
+		t.Fatalf("after restart from paused: %+v", tm)
+	}
+
+	// Finished -> restarts from full 5m.
+	e.Advance(base.Add(9 * time.Minute))
+	if mustTimer(e, "t").State != model.StateFinished {
+		t.Fatalf("expected finished state")
+	}
+	if err := e.RestartTimer("t", base.Add(10*time.Minute)); err != nil {
+		t.Fatalf("RestartTimer(finished): %v", err)
+	}
+	tm = mustTimer(e, "t")
+	if tm.State != model.StateRunning || !tm.EndAt.Equal(base.Add(15*time.Minute)) {
+		t.Fatalf("after restart from finished: %+v", tm)
+	}
+
+	if err := e.RestartTimer("missing", base); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("RestartTimer(missing) = %v, want ErrNotFound", err)
+	}
+}
