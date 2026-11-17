@@ -2,16 +2,21 @@
 
 MAIClock ("Model AI Clock") is a lightweight desktop clock for Linux, Windows 11 and macOS, built in Go with a pure Gio UI. Its main focus is running multiple timers with low idle RAM and CPU use.
 
-> **Status: Phase 1 (scaffold) only.** The executable parses flags and prints its version. Nothing else works yet: there are no timers, scheduler, storage, tray, notifications, audio, IPC or window. Nobody has measured resource use. The planning docs set targets, not results.
+> **Status: Phases 1–4 implemented (`app`, `model`, `storage`, `scheduler`, `notify`, `audio`, embedded alert sounds).** `cmd/app` still only parses flags and prints its version — daemon lifecycle, system tray, IPC, and GUI arrive in Phases 5–9. Nobody has measured resource use yet; the planning docs set targets, not results.
 
 ## Layout
 
 ```text
 cmd/app/            entry point (built as `maiclock`)
-assets/             go:embed root: fonts/ icons/ sounds/ tzdata/ (placeholders)
+assets/             go:embed root: 3 MP3 clips in sounds/; fonts/, icons/, tzdata/ placeholders
 internal/
-  app/              process entry logic, flags, version (implemented)
-  model/ storage/ scheduler/ notify/ audio/ tray/ ipc/ ui/   (package stubs)
+  app/              process entry logic, flags, version
+  model/            domain types, defaults, configurable limits, validation
+  storage/          atomic versioned JSON persistence under os.UserConfigDir()
+  scheduler/        deadline-driven engine and single-timer scheduler
+  notify/           desktop notifications (beeep wrapper)
+  audio/            lazy MP3 playback and idle suspend (oto/v3 + go-mp3)
+  tray/ ipc/ ui/    package stubs (Phases 5–6+)
 packaging/          linux/ windows/ macos/ (placeholders)
 ```
 
@@ -48,19 +53,34 @@ go build -o bin/maiclock ./cmd/app        # add .exe on Windows
 go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=1.0.0" -o bin/maiclock ./cmd/app
 ```
 
+For live OS integration checks (skipped or muted by default):
+
+```sh
+MAICLOCK_TEST_NOTIFY=1 go test -v -run TestDesktopNotifyIntegration ./internal/notify
+MAICLOCK_TEST_AUDIO=1 go test -v -run TestOtoIntegration ./internal/audio
+```
+
 Versions are injected with `-X maiclock/internal/app.version=...`. The default is `dev`.
 
-## Native dependencies (for upcoming phases)
+## Native dependencies
 
-None of these libraries has been added to `go.mod` yet. The requirements below come from upstream documentation and have **not been verified in this project**. Each phase that adds a dependency must verify its requirements, update this section, and adjust `make cross` (`CROSS_CGO`).
+### Added and verified (build & Linux amd64 runtime)
+
+All libraries added so far build with `CGO_ENABLED=0` across all six `make cross` targets (`linux`, `windows`, `darwin` on `amd64`/`arm64`). Runtime behavior is currently verified on **Linux amd64 (GNOME Shell 46.0 / PipeWire-PulseAudio)** only; Windows, macOS, `linux/arm64`, and PulseAudio-less ALSA remain unverified at runtime.
+
+| Dependency (phase) | Verified requirements & lifecycle behavior |
+|---|---|
+| `github.com/gen2brain/beeep@v0.12.0` (4) | **No CGo.** **Linux/BSD:** session D-Bus (`org.freedesktop.Notifications`) with `notify-send` / `kdialog` fallback; requires a desktop notification daemon. **macOS:** `NSUserNotificationCenter` via `purego` with `osascript` fallback; unbundled runs swizzle `NSBundle.bundleIdentifier` to `com.apple.Terminal` and poll up to 2s (full Notification Center support awaits Phase 11 `.app` bundle). **Windows:** writes HKCU `AppUserModelId` registry metadata and pushes WinRT toast via COM (`go-toast`) + 100ms sleep on Win 10/11, or tray balloon requiring a valid PNG icon file on older Windows. MAIClock uses `beeep.Notify` (not `beeep.Alert`, which assumes `/dev/tty` or external players on Unix). |
+| `github.com/ebitengine/oto/v3@v3.5.1` (4) | **No CGo.** **Singleton context:** `oto.NewContext` succeeds at most once per process and has no `Close` method. `internal/audio` initializes it lazily on the first audible play, calls `Suspend` after 2s idle (`Resume` on next play), and calls `Player.Reset` on stop/completion. **Linux/BSD:** pure-Go PulseAudio (`github.com/jfreymuth/pulse`), falling back to ALSA via `purego` `dlopen("libasound.so.2")` at runtime (no ALSA `-dev` headers needed). **macOS:** `AudioToolbox.framework` via `purego`. **Windows:** WASAPI via COM / WinMM (`winmm.dll`), with silent `nullContext` fallback if no output device is found. |
+| `github.com/hajimehoshi/go-mp3@v0.3.4` (4) | Pure Go stream decoder. Always decodes MP3 input to 16-bit signed little-endian stereo PCM (`oto.FormatSignedInt16LE`, 2 channels) even for mono MP3 files. |
+| `time/tzdata` (2) | Pure Go stdlib IANA time-zone data embedded via `internal/model`. |
+
+### Upcoming (unverified in this project)
 
 | Dependency (phase) | Expected requirements (unverified) |
 |---|---|
 | `gioui.org` (6) | **Linux:** needs CGo, plus `gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev` (Debian/Ubuntu names, from gioui.org). **macOS:** needs CGo and the Xcode command-line tools. **Windows:** reportedly builds without CGo. Once Gio is added, Linux and macOS cross-builds from one host need a C cross-toolchain or native builders. |
 | `fyne.io/systray` (5) | Linux uses the DBus StatusNotifierItem protocol and has no XEmbed fallback. GNOME needs the AppIndicator extension. Reports conflict on whether CGo is needed on each OS. Event-loop ownership with Gio on macOS is a known risk to spike early. |
-| `github.com/gen2brain/beeep` (4) | Linux uses DBus notifications. macOS notifications need an app bundle ID. Windows behaviour has not been checked. |
-| `github.com/ebitengine/oto/v3` (4) | Upstream says it needs no CGo on desktop. Linux uses PulseAudio/PipeWire, falling back to ALSA via `libasound.so.2` loaded at runtime. macOS uses AudioToolbox. |
-| `time/tzdata` (8, optional) | Pure Go. Adds about 450 KB of zone data. Decide when the World tab is built, since Windows has no system zoneinfo. |
 
 ### Development machine survey (2026-11-17)
 
@@ -70,4 +90,4 @@ None of these libraries has been added to `go.mod` yet. The requirements below c
 
 ## Assets
 
-`assets.FS()` exposes the embedded `fonts/`, `icons/`, `sounds/` and `tzdata/` directories. Each one currently holds only a `README.md`, because `go:embed` rejects empty directories. Embedded data stays in the binary's read-only section until something reads it. Load assets lazily. The `assets` package is not imported by `cmd/app` yet, so nothing is linked into the binary.
+`assets.FS()` exposes the embedded `fonts/`, `icons/`, `sounds/` and `tzdata/` directories. `sounds/` contains three synthesized 44,100 Hz mono MP3 alert clips (`chime.mp3`, `beep.mp3`, `pulse.mp3`, ~16.5 KB total), opened and stream-decoded lazily by `internal/audio`. `fonts/`, `icons/` and `tzdata/` currently hold only `README.md` placeholders. Embedded data stays in the binary's read-only section until something reads it; `cmd/app` does not import `assets` or `internal/audio` yet.

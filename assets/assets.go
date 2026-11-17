@@ -5,8 +5,8 @@
 // the Go heap until a file is read, so callers should open assets lazily and
 // avoid retaining decoded copies longer than needed.
 //
-// Each directory currently holds only a README.md placeholder; real assets
-// are added by the phases that need them.
+// The sounds/ directory contains 3 embedded MP3 alert clips; the remaining
+// directories currently hold README.md placeholders until their phases land.
 package assets
 
 import (
