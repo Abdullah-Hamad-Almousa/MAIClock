@@ -871,7 +871,7 @@ func helpSections() []infoSection {
 			heading: "Platform Support & Limitations",
 			body: "• Linux: Verified on Ubuntu/Zorin amd64 (GNOME Wayland + XWayland, PipeWire-PulseAudio). GNOME Shell requires an AppIndicator extension for system tray icons; pure ALSA without PulseAudio/PipeWire and linux/arm64 are untested.\n" +
 				"• Windows 11: Cross-compiles cleanly (`CGO_ENABLED=0`), including HKCU Run autostart and WinRT toast wrappers, but is untested on live Windows hardware.\n" +
-				"• macOS: Cross-compiles (`CGO_ENABLED=0` headless stubs); live macOS UI/Cocoa tray and notification attribution require CGo and Phase 11 .app bundling. macOS login autostart is unsupported in this build.",
+				"• macOS: Cross-compiles (`CGO_ENABLED=0` headless stubs); live macOS UI/Cocoa tray and notification attribution require CGo and the packaging/macos .app bundle. macOS login autostart is unsupported in this build.",
 		},
 	}
 }
@@ -896,7 +896,7 @@ func (s *Shell) layoutAboutOverlay(gtx layout.Context, pal Palette, met Metrics)
 		},
 		{
 			heading: "Platform Verification Status",
-			body:    "Verified at runtime on Linux amd64 (Wayland & XWayland). Windows 11, macOS, linux/arm64, standalone native X11, and PulseAudio-less ALSA remain untested; macOS autostart and signed .app packaging are not included yet.",
+			body:    "Verified at runtime on Linux amd64 (Wayland & XWayland). Windows 11, macOS, linux/arm64, standalone native X11, and PulseAudio-less ALSA remain untested; macOS login autostart and code-signed installers are not included.",
 		},
 	}
 	return s.layoutInfoSections(gtx, pal, met, sections)

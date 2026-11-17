@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MAIClock
+GenericName=Multi-Timer Clock
+Comment=Lightweight multi-timer desktop clock
+Exec=maiclock
+Icon=maiclock
+Terminal=false
+Categories=Utility;Clock;
+Keywords=timer;clock;stopwatch;alarm;timezone;world;countdown;
+StartupNotify=false
+StartupWMClass=maiclock
+X-GNOME-UsesNotifications=true

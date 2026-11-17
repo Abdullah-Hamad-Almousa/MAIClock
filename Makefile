@@ -31,7 +31,7 @@ endif
 CROSS_CGO     ?= 0
 CROSS_TARGETS ?= linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: all check fmt fmt-check vet test build release run cross clean ensure-sysroot
+.PHONY: all check fmt fmt-check vet test build release run cross package-check clean ensure-sysroot
 
 all: check
 
@@ -79,6 +79,14 @@ cross:
 		CGO_ENABLED=$(CROSS_CGO) GOOS=$$os GOARCH=$$arch $(GO) build $(RELEASE_FLAGS) \
 			-o $(DIST_DIR)/$(EXE)-$$os-$$arch$$ext ./cmd/app; \
 	done
+
+## package-check: validate Linux desktop entry and packaging scripts
+package-check:
+	@if command -v desktop-file-validate >/dev/null 2>&1; then \
+		desktop-file-validate packaging/linux/maiclock.desktop; \
+	fi
+	@bash -n packaging/linux/install.sh
+	@bash -n packaging/macos/build-app.sh
 
 clean:
 	rm -rf $(BIN_DIR) $(DIST_DIR)
