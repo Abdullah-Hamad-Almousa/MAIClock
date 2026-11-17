@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -122,6 +123,11 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if *showWin || *hideWin || *quitDaemon || *statusCmd || *stopSound || *startTimer != "" {
 		return runIPCCommand(ctx, dir, *showWin, *hideWin, *quitDaemon, *statusCmd, *stopSound, *startTimer, *timerLabel, stdout, stderr)
 	}
+
+	// Keep background daemon heap growth bounded (plan daemon rule) without
+	// using forced GC cycles.
+	debug.SetGCPercent(50)
+	debug.SetMemoryLimit(24 << 20)
 
 	d := NewDaemon(DaemonConfig{
 		ConfigDir: dir,

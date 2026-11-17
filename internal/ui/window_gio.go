@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -105,6 +106,19 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 		signalClose := func() {
 			closeOnce.Do(func() {
 				w.Perform(system.ActionClose)
+				// On Wayland, Window.Perform(ActionClose) runs on the caller's
+				// goroutine and does not write to the display wakeup pipe;
+				// Invalidate guarantees wlDisplay.dispatch wakes promptly.
+				w.Invalidate()
+				if useAppMain {
+					// On occluded Wayland surfaces, Mesa eglSwapBuffers can
+					// block indefinitely waiting for a compositor frame callback
+					// so DestroyEvent never arrives; exit the stateless GUI
+					// child cleanly instead of forcing daemon SIGKILL.
+					time.AfterFunc(300*time.Millisecond, func() {
+						os.Exit(0)
+					})
+				}
 			})
 		}
 
@@ -151,6 +165,28 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 
 		loopCtx, cancelLoop := context.WithCancel(ctx)
 		defer cancelLoop()
+
+		var pendingTab atomic.Int32
+		pendingTab.Store(-1)
+		var tabDone chan struct{}
+		if cfg.SetTabCh != nil {
+			tabDone = make(chan struct{})
+			go func() {
+				defer close(tabDone)
+				for {
+					select {
+					case <-loopCtx.Done():
+						return
+					case tab, ok := <-cfg.SetTabCh:
+						if !ok {
+							return
+						}
+						pendingTab.Store(int32(tab))
+						w.Invalidate()
+					}
+				}
+			}()
+		}
 
 		ipcDone := make(chan struct{})
 		go func() {
@@ -200,9 +236,17 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 		for {
 			switch e := w.Event().(type) {
 			case app.FrameEvent:
+				if raw := pendingTab.Swap(-1); raw >= 0 {
+					shell.SetActiveTab(TabID(raw))
+				}
+				frameStart := time.Now()
 				gtx := app.NewContext(&ops, e)
 				shell.Layout(gtx)
 				e.Frame(gtx.Ops)
+				if cfg.OnFrame != nil {
+					curSnap, _ := shell.Snapshot()
+					cfg.OnFrame(shell.ActiveTab(), NextRedrawInterval(shell.ActiveTab(), curSnap.State), time.Since(frameStart))
+				}
 				if cfg.FirstFrame != nil {
 					firstFrameOnce.Do(func() {
 						close(cfg.FirstFrame)
@@ -211,6 +255,9 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 			case app.DestroyEvent:
 				cancelLoop()
 				<-ipcDone
+				if tabDone != nil {
+					<-tabDone
+				}
 				return e.Err
 			}
 		}

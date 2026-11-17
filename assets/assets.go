@@ -7,7 +7,7 @@
 //
 // The fonts/ directory contains Latin-subset Regular and Bold UI fonts,
 // sounds/ contains 3 embedded MP3 alert clips, icons/ holds the tray icons
-// (`tray.png` and `tray.ico`), and tzdata/ currently holds a README placeholder.
+// (`tray.png` and `tray.ico`), and tzdata/ holds `cities.tsv` for the World tab.
 package assets
 
 import (
@@ -27,6 +27,8 @@ const (
 
 	IconTrayPNG = "icons/tray.png"
 	IconTrayICO = "icons/tray.ico"
+
+	CitiesTSV = "tzdata/cities.tsv"
 )
 
 //go:embed fonts icons sounds tzdata
@@ -47,3 +49,6 @@ func TrayIconPNG() ([]byte, error) { return fs.ReadFile(files, IconTrayPNG) }
 
 // TrayIconICO returns the embedded Windows ICO system tray icon bytes.
 func TrayIconICO() ([]byte, error) { return fs.ReadFile(files, IconTrayICO) }
+
+// CitiesData returns the embedded UTF-8 TSV city/country/IANA time-zone catalog.
+func CitiesData() ([]byte, error) { return fs.ReadFile(files, CitiesTSV) }

@@ -15,6 +15,7 @@ import (
 
 	"maiclock/assets"
 	"maiclock/internal/audio"
+	"maiclock/internal/autostart"
 	"maiclock/internal/ipc"
 	"maiclock/internal/model"
 	"maiclock/internal/notify"
@@ -36,6 +37,8 @@ type DaemonConfig struct {
 	Loc             *time.Location
 	TrayBackend     tray.Backend
 	NoTray          bool
+	Autostart       autostart.Manager
+	AutostartExe    string
 	PersistDebounce time.Duration
 	Stderr          io.Writer
 	Ready           chan<- struct{}
@@ -59,6 +62,8 @@ type Daemon struct {
 	loc             *time.Location
 	trayBackend     tray.Backend
 	noTray          bool
+	autostart       autostart.Manager
+	autostartExe    string
 	persistDebounce time.Duration
 	stderr          io.Writer
 	ready           chan<- struct{}
@@ -112,6 +117,8 @@ func NewDaemon(cfg DaemonConfig) *Daemon {
 		loc:             cfg.Loc,
 		trayBackend:     cfg.TrayBackend,
 		noTray:          cfg.NoTray,
+		autostart:       cfg.Autostart,
+		autostartExe:    cfg.AutostartExe,
 		persistDebounce: debounce,
 		stderr:          cfg.Stderr,
 		ready:           cfg.Ready,
@@ -177,6 +184,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	if d.player == nil {
 		d.player = audio.New(audio.Config{})
+	}
+	if d.autostart == nil {
+		d.autostart = autostart.DefaultManager()
 	}
 
 	d.sched = scheduler.New(scheduler.Config{
@@ -1034,10 +1044,23 @@ func (d *Daemon) Dispatch(cmd string, rawParams json.RawMessage) (any, error) {
 		if err := ipc.DecodeParams(rawParams, &s); err != nil {
 			return nil, err
 		}
-		return d.mutateState(func(st *model.State, _ time.Time) error {
-			if err := s.Validate(); err != nil {
-				return err
+		if err := s.Validate(); err != nil {
+			return nil, err
+		}
+		d.mu.Lock()
+		prevAutostart := d.state.Settings.Autostart
+		asMgr := d.autostart
+		asExe := d.autostartExe
+		d.mu.Unlock()
+		if s.Autostart || prevAutostart != s.Autostart {
+			if asMgr == nil {
+				asMgr = autostart.DefaultManager()
 			}
+			if err := asMgr.Apply(s.Autostart, asExe); err != nil {
+				return nil, err
+			}
+		}
+		return d.mutateState(func(st *model.State, _ time.Time) error {
 			st.Settings = s
 			return nil
 		})
@@ -1120,6 +1143,7 @@ func (d *Daemon) mutateSchedState(fn func(st *model.State, e *scheduler.Engine, 
 		ServerNow:    now,
 		WindowOpen:   d.windowOpen,
 		SoundPlaying: ms.SoundPlaying,
+		Capabilities: d.capabilitiesLocked(),
 	}
 	if hasNext {
 		snap.NextDeadline = next
@@ -1169,11 +1193,24 @@ func (d *Daemon) buildSnapshot() (ipc.StateSnapshot, error) {
 		ServerNow:    now,
 		WindowOpen:   d.windowOpen && !d.windowClosing && !d.stopping,
 		SoundPlaying: d.player != nil && d.player.IsPlaying(),
+		Capabilities: d.capabilitiesLocked(),
 	}
 	if hasNext {
 		snap.NextDeadline = next
 	}
 	return snap, nil
+}
+
+func (d *Daemon) capabilitiesLocked() ipc.Capabilities {
+	if d.autostart == nil {
+		return ipc.Capabilities{}
+	}
+	c := d.autostart.Capability()
+	return ipc.Capabilities{
+		AutostartSupported: c.Supported,
+		AutostartMethod:    c.Method,
+		AutostartNote:      c.Note,
+	}
 }
 
 func (d *Daemon) buildStatus() (ipc.StatusPayload, error) {

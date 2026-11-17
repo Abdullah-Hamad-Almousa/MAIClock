@@ -5,7 +5,11 @@ import (
 	"encoding/binary"
 	"image/png"
 	"io/fs"
+	"strings"
 	"testing"
+	"time"
+
+	"maiclock/internal/model"
 
 	"gioui.org/font"
 	"gioui.org/font/opentype"
@@ -116,6 +120,64 @@ func TestEmbeddedFonts(t *testing.T) {
 		}
 		if faces[0].Font.Weight != tc.wantWeight {
 			t.Fatalf("%s: Weight = %v, want %v", tc.name, faces[0].Font.Weight, tc.wantWeight)
+		}
+	}
+}
+
+func TestEmbeddedCitiesCatalog(t *testing.T) {
+	t.Parallel()
+
+	const maxCatalogBytes = 32 * 1024
+	data, err := CitiesData()
+	if err != nil {
+		t.Fatalf("CitiesData error = %v", err)
+	}
+	if len(data) == 0 || len(data) > maxCatalogBytes {
+		t.Fatalf("cities.tsv size = %d bytes, want (0, %d]", len(data), maxCatalogBytes)
+	}
+
+	lines := strings.Split(string(data), "\n")
+	count := 0
+	requiredTZ := map[string]bool{
+		"UTC":              false,
+		"Asia/Kolkata":     false,
+		"Asia/Kathmandu":   false,
+		"America/St_Johns": false,
+		"Pacific/Chatham":  false,
+		"Australia/Eucla":  false,
+		"Asia/Tehran":      false,
+		"Asia/Yangon":      false,
+	}
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) != 3 {
+			t.Fatalf("cities.tsv line %d: got %d fields, want 3 (%q)", i+1, len(parts), line)
+		}
+		city, country, tz := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])
+		if city == "" || country == "" || tz == "" {
+			t.Fatalf("cities.tsv line %d: empty field in %q", i+1, line)
+		}
+		if _, err := time.LoadLocation(tz); err != nil {
+			t.Fatalf("cities.tsv line %d (%s): LoadLocation(%q) error = %v", i+1, city, tz, err)
+		}
+		if _, err := model.NewWorldClock(city, country, tz); err != nil {
+			t.Fatalf("cities.tsv line %d (%s): NewWorldClock error = %v", i+1, city, err)
+		}
+		if _, wanted := requiredTZ[tz]; wanted {
+			requiredTZ[tz] = true
+		}
+		count++
+	}
+	if count < 120 {
+		t.Fatalf("cities.tsv has %d entries, want >= 120", count)
+	}
+	for tz, seen := range requiredTZ {
+		if !seen {
+			t.Errorf("cities.tsv missing required offset/zone sample %q", tz)
 		}
 	}
 }

@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -433,4 +436,170 @@ func TestTimerTabMultipleTimersControlsInlineEditAndEditorFocus(t *testing.T) {
 	st.Settings.Density = model.DensityCompact
 	sh.SetSnapshot(ipc.StateSnapshot{State: st, Revision: 2, ServerNow: now, WindowOpen: true})
 	renderOnce()
+}
+
+func TestRealPointerClickHitTesting(t *testing.T) {
+	t.Parallel()
+
+	shaper, err := LoadShaper()
+	if err != nil {
+		t.Fatalf("LoadShaper error = %v", err)
+	}
+
+	type cmdCall struct {
+		cmd    string
+		params any
+	}
+	var cmds []cmdCall
+
+	now := time.Now()
+	t1, _ := model.NewTimer("Existing", 5*time.Minute)
+	st := model.DefaultState()
+	st.Timers = []model.Timer{t1}
+
+	sh := NewShell(ShellConfig{
+		Version: "test",
+		Shaper:  shaper,
+		InitialSnap: ipc.StateSnapshot{
+			State:      st,
+			Revision:   1,
+			ServerNow:  now,
+			WindowOpen: true,
+		},
+		OnCommand: func(cmd string, params any) error {
+			cmds = append(cmds, cmdCall{cmd: cmd, params: params})
+			return nil
+		},
+	})
+
+	const winW, winH = 420, 720
+	var r input.Router
+	var ops op.Ops
+	var lastFocusedMins bool
+	renderOnce := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         time.Now(),
+			Source:      r.Source(),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(winW, winH)),
+		}
+		sh.Layout(gtx)
+		lastFocusedMins = gtx.Focused(&sh.minsEditor)
+		r.Frame(&ops)
+	}
+
+	clickAt := func(x, y float32) {
+		pos := f32.Pt(x, y)
+		r.Queue(
+			pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos},
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos},
+		)
+		renderOnce()
+	}
+
+	// Initial frame registers hit areas.
+	renderOnce()
+
+	// 1. Bottom tab bar clicks switch tabs (y = 720 - 30 = 690).
+	clickAt(157, 690)
+	if sh.ActiveTab() != TabStopwatch {
+		t.Fatalf("clicking Stopwatch tab: ActiveTab = %v, want TabStopwatch", sh.ActiveTab())
+	}
+	clickAt(262, 690)
+	if sh.ActiveTab() != TabAlarms {
+		t.Fatalf("clicking Alarms tab: ActiveTab = %v, want TabAlarms", sh.ActiveTab())
+	}
+	clickAt(367, 690)
+	if sh.ActiveTab() != TabWorld {
+		t.Fatalf("clicking World tab: ActiveTab = %v, want TabWorld", sh.ActiveTab())
+	}
+	clickAt(52, 690)
+	if sh.ActiveTab() != TabTimer {
+		t.Fatalf("clicking Timer tab: ActiveTab = %v, want TabTimer", sh.ActiveTab())
+	}
+
+	// 2. Top-right 3-dot menu button opens menu, and clicking backdrop closes it.
+	clickAt(389, 26)
+	if !sh.MenuOpen() {
+		t.Fatal("clicking 3-dot menu button did not open menu")
+	}
+	clickAt(50, 220)
+	if sh.MenuOpen() {
+		t.Fatal("clicking outside menu popover did not close menu")
+	}
+
+	// 3. Collect semantic node bounds to locate preset[0], minsEditor, and timerCard[0] Start button.
+	var editorBounds []image.Rectangle
+	var clickBounds []image.Rectangle
+	var walkSem func([]input.SemanticNode)
+	walkSem = func(nodes []input.SemanticNode) {
+		for _, n := range nodes {
+			if n.Desc.Class == semantic.Editor {
+				editorBounds = append(editorBounds, n.Desc.Bounds)
+			} else if n.Desc.Gestures&input.ClickGesture != 0 && n.ParentID != 0 {
+				clickBounds = append(clickBounds, n.Desc.Bounds)
+			}
+			walkSem(n.Children)
+		}
+	}
+	walkSem(r.AppendSemantics(nil))
+	if len(editorBounds) < 4 {
+		t.Fatalf("expected >= 4 editor semantic nodes on Timer tab, got %d", len(editorBounds))
+	}
+
+	// Click near the left/right interior of the empty minsEditor (not just center)
+	// to verify full-width hitbox on empty unfocused editors.
+	minsRect := editorBounds[1]
+	if minsRect.Dx() < 40 {
+		t.Fatalf("empty minsEditor width = %d, want >= 40px hitbox", minsRect.Dx())
+	}
+	clickAt(float32(minsRect.Max.X-6), float32((minsRect.Min.Y+minsRect.Max.Y)/2))
+	renderOnce()
+	if !lastFocusedMins {
+		t.Fatalf("clicking empty minsEditor at x=%d (bounds %v) did not focus minsEditor", minsRect.Max.X-6, minsRect)
+	}
+	r.Queue(key.EditEvent{Text: "7"})
+	renderOnce()
+	if got := sh.minsEditor.Text(); got != "7" {
+		t.Fatalf("typing after pointer click on minsEditor gave %q, want %q", got, "7")
+	}
+
+	// 4. Clicking Quick Preset button #1 inside content area triggers CmdTimerAdd.
+	var presetRect image.Rectangle
+	for _, b := range clickBounds {
+		// Inside list content below top bar (y > 60) and above composer editors (y < minsRect.Min.Y-40), left third.
+		if b.Min.Y > 90 && b.Max.Y < minsRect.Min.Y && b.Max.X < 180 {
+			presetRect = b
+			break
+		}
+	}
+	if presetRect.Empty() {
+		t.Fatalf("failed to locate quick preset[0] clickable bounds among %v", clickBounds)
+	}
+	cmds = nil
+	clickAt(float32((presetRect.Min.X+presetRect.Max.X)/2), float32((presetRect.Min.Y+presetRect.Max.Y)/2))
+	if len(cmds) != 1 || cmds[0].cmd != ipc.CmdTimerAdd {
+		t.Fatalf("clicking preset[0] at %v dispatched %+v, want CmdTimerAdd", presetRect, cmds)
+	}
+
+	// 5. Clicking existing timer card's Start button (leftmost small pill below composer) starts timer.
+	// Find buttons below Start Timer button (largest bottom-of-composer button) near bottom-left of card.
+	var startCardBtn image.Rectangle
+	for _, b := range clickBounds {
+		if b.Min.Y > editorBounds[3].Max.Y+80 && b.Max.Y < 640 && b.Min.X >= 20 && b.Max.X < 100 && b.Dx() < 90 && b.Dy() < 45 {
+			startCardBtn = b
+			break
+		}
+	}
+	if startCardBtn.Empty() {
+		t.Fatalf("failed to locate timer card action button below composer among %v", clickBounds)
+	}
+	cmds = nil
+	clickAt(float32((startCardBtn.Min.X+startCardBtn.Max.X)/2), float32((startCardBtn.Min.Y+startCardBtn.Max.Y)/2))
+	if len(cmds) != 1 || cmds[0].cmd != ipc.CmdTimerStart {
+		t.Fatalf("clicking timer card Start at %v dispatched %+v, want CmdTimerStart", startCardBtn, cmds)
+	}
 }

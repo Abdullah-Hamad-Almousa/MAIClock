@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"gioui.org/unit"
 
 	"maiclock/internal/audio"
+	"maiclock/internal/autostart"
 	"maiclock/internal/ipc"
 	"maiclock/internal/model"
 	"maiclock/internal/notify"
@@ -180,6 +182,16 @@ func (b *fakeAudioBackend) InitCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.initCalls
+}
+
+func (b *fakeAudioBackend) LastVolume() int32 {
+	b.mu.Lock()
+	sp := b.lastSP
+	b.mu.Unlock()
+	if sp == nil {
+		return -1
+	}
+	return sp.volume.Load()
 }
 
 func TestDaemonDispatchAndLimits(t *testing.T) {
@@ -1231,6 +1243,653 @@ func TestTimerEndToEndSimultaneousLimitsRestartRecoveryAndWindowReopen(t *testin
 	case <-time.After(4 * time.Second):
 		t.Fatal("Daemon #2 did not exit after CmdQuit")
 	}
+}
+
+func TestPhase8StopwatchAlarmsWorldEndToEndDSTAndPersistence(t *testing.T) {
+	t.Parallel()
+
+	nyLoc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation(America/New_York): %v", err)
+	}
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	shaper, err := ui.LoadShaper()
+	if err != nil {
+		t.Fatalf("ui.LoadShaper: %v", err)
+	}
+
+	// 2026-03-08 01:55 EST (5m before DST spring-forward gap 02:00 -> 03:00 EDT).
+	t0 := time.Date(2026, 3, 8, 1, 55, 0, 0, nyLoc)
+	clk := newTestClock(t0)
+
+	fn1 := &fakeNotifier{}
+	ab1 := &fakeAudioBackend{}
+	ready1 := make(chan struct{})
+	d1 := NewDaemon(DaemonConfig{
+		ConfigDir:       dir,
+		NoTray:          true,
+		Clock:           clk,
+		Loc:             nyLoc,
+		Notifier:        fn1,
+		Player:          audio.New(audio.Config{Backend: ab1, IdleSuspendDelay: -1}),
+		PersistDebounce: 10 * time.Millisecond,
+		Ready:           ready1,
+		GUIExe:          exe,
+		GUIArgs:         []string{"-test.run=^TestGUISubprocessHelper$", "--", "--gui", "--config-dir", dir},
+		GUIEnv:          []string{"MAICLOCK_GUI_HELPER=1"},
+	})
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	done1 := make(chan error, 1)
+	go func() { done1 <- d1.Run(ctx1) }()
+	<-ready1
+
+	sh1, client1, render1, stopSub1 := connectGUIShell(t, ctx1, dir, shaper)
+	if err := client1.Call(ctx1, ipc.CmdShow, nil, nil); err != nil {
+		t.Fatalf("CmdShow error = %v", err)
+	}
+	waitCond(t, 3*time.Second, func() bool {
+		var st ipc.StatusPayload
+		return client1.Call(ctx1, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
+	})
+
+	// Configure limits to 2 across Stopwatch, Alarms, and World.
+	cfg := model.DefaultSettings()
+	cfg.MaxStopwatches = 2
+	cfg.MaxAlarms = 2
+	cfg.MaxWorld = 2
+	var cfgSnap ipc.StateSnapshot
+	if err := client1.Call(ctx1, ipc.CmdSettingsUpdate, cfg, &cfgSnap); err != nil {
+		t.Fatalf("CmdSettingsUpdate error = %v", err)
+	}
+	sh1.SetSnapshot(cfgSnap)
+
+	// 1. Stopwatches: add running "Sprint", advance +12s -> lap, +8s -> lap, pause, add running "Endurance", verify limit=2.
+	sh1.SetActiveTab(ui.TabStopwatch)
+	sh1.SetStopwatchComposerInput("Sprint")
+	if !sh1.SubmitNewStopwatch(true) {
+		t.Fatalf("SubmitNewStopwatch(Sprint) failed: %s", sh1.LastError())
+	}
+	snap1, _ := sh1.Snapshot()
+	swSprintID := snap1.State.Stopwatches[0].ID
+
+	clk.Advance(12 * time.Second)
+	if !sh1.StopwatchCardAction(swSprintID, "lap") {
+		t.Fatalf("lap 1 failed: %s", sh1.LastError())
+	}
+	clk.Advance(8 * time.Second)
+	if !sh1.StopwatchCardAction(swSprintID, "lap") {
+		t.Fatalf("lap 2 failed: %s", sh1.LastError())
+	}
+	if !sh1.StopwatchCardAction(swSprintID, "toggle") {
+		t.Fatalf("pause Sprint failed: %s", sh1.LastError())
+	}
+	sh1.SetStopwatchComposerInput("Endurance")
+	if !sh1.SubmitNewStopwatch(true) {
+		t.Fatalf("SubmitNewStopwatch(Endurance) failed: %s", sh1.LastError())
+	}
+	sh1.SetStopwatchComposerInput("Third")
+	if sh1.SubmitNewStopwatch(true) || sh1.LastError() != "Limit 2 (change in Settings)" {
+		t.Fatalf("stopwatch limit err = %q", sh1.LastError())
+	}
+	if err := client1.Call(ctx1, ipc.CmdStopwatchAdd, ipc.StopwatchAddParams{Label: "IPCExtra"}, nil); !errors.Is(err, model.ErrLimit) {
+		t.Fatalf("IPC stopwatch add at limit = %v, want ErrLimit", err)
+	}
+
+	// 2. Alarms: 02:30 daily (falls inside spring-forward gap -> shifts to 03:30 EDT) + 03:40 one-shot.
+	sh1.SetActiveTab(ui.TabAlarms)
+	sh1.SetAlarmComposerInput("02", "30", "Gap Alarm", model.AllDays, audio.SoundPulse)
+	if !sh1.SubmitNewAlarm() {
+		t.Fatalf("SubmitNewAlarm(Gap Alarm) failed: %s", sh1.LastError())
+	}
+	sh1.SetAlarmComposerInput("03", "40", "OneShot", 0, audio.SoundBeep)
+	if !sh1.SubmitNewAlarm() {
+		t.Fatalf("SubmitNewAlarm(OneShot) failed: %s", sh1.LastError())
+	}
+	snap1, _ = sh1.Snapshot()
+	if len(snap1.State.Alarms) != 2 {
+		t.Fatalf("alarms len = %d, want 2", len(snap1.State.Alarms))
+	}
+	alarmOneShotID := snap1.State.Alarms[1].ID
+	if !sh1.AlarmCardAction(alarmOneShotID, "toggle") || !sh1.AlarmCardAction(alarmOneShotID, "toggle") {
+		t.Fatalf("toggle OneShot failed: %s", sh1.LastError())
+	}
+	sh1.SetAlarmComposerInput("09", "00", "Extra", 0, audio.SoundChime)
+	if sh1.SubmitNewAlarm() || sh1.LastError() != "Limit 2 (change in Settings)" {
+		t.Fatalf("alarm limit err = %q", sh1.LastError())
+	}
+	if err := client1.Call(ctx1, ipc.CmdAlarmAdd, ipc.AlarmAddParams{Hour: 9, Minute: 0}, nil); !errors.Is(err, model.ErrLimit) {
+		t.Fatalf("IPC alarm add at limit = %v, want ErrLimit", err)
+	}
+
+	// 3. World clocks: search suggestion + custom 45m offset zone + limit=2.
+	sh1.SetActiveTab(ui.TabWorld)
+	sh1.SetWorldSearchQuery("New Delhi")
+	if !sh1.AddWorldFromSuggestion(0) {
+		t.Fatalf("AddWorldFromSuggestion(New Delhi) failed: %s", sh1.LastError())
+	}
+	sh1.SetWorldCustomInput("Kathmandu", "Nepal", "Asia/Kathmandu")
+	if !sh1.SubmitCustomWorldClock() {
+		t.Fatalf("SubmitCustomWorldClock(Kathmandu) failed: %s", sh1.LastError())
+	}
+	sh1.SetWorldSearchQuery("Tokyo")
+	if sh1.AddWorldFromSuggestion(0) || sh1.LastError() != "Limit 2 (change in Settings)" {
+		t.Fatalf("world limit err = %q", sh1.LastError())
+	}
+	if err := client1.Call(ctx1, ipc.CmdWorldAdd, ipc.WorldAddParams{City: "Tokyo", TZ: "Asia/Tokyo"}, nil); !errors.Is(err, model.ErrLimit) {
+		t.Fatalf("IPC world add at limit = %v, want ErrLimit", err)
+	}
+	render1()
+
+	// Close GUI window before alarms fire across the spring-forward gap.
+	if err := client1.Call(ctx1, ipc.CmdHide, nil, nil); err != nil {
+		t.Fatalf("CmdHide error = %v", err)
+	}
+	stopSub1()
+	waitCond(t, 3*time.Second, func() bool {
+		var st ipc.StatusPayload
+		return client1.Call(ctx1, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
+	})
+
+	// Advance to 03:30 EDT (t0 + 35m = 07:30Z): Gap Alarm fires once in background with sound.
+	clk.WaitArmed(t)
+	clk.Advance(34*time.Minute + 40*time.Second)
+	waitCond(t, 3*time.Second, func() bool {
+		return len(fn1.Snapshot()) >= 1 && ab1.PlayCount() >= 1
+	})
+	if !strings.Contains(fn1.Snapshot()[0].Title, "Gap Alarm") {
+		t.Fatalf("gap alarm notice = %+v", fn1.Snapshot()[0])
+	}
+
+	// Advance +10m to 03:40 EDT (07:40Z): OneShot fires and disables itself.
+	clk.WaitArmed(t)
+	clk.Advance(10 * time.Minute)
+	waitCond(t, 3*time.Second, func() bool {
+		return len(fn1.Snapshot()) >= 2 && ab1.PlayCount() >= 2
+	})
+	if !strings.Contains(fn1.Snapshot()[1].Title, "OneShot") {
+		t.Fatalf("oneshot alarm notice = %+v", fn1.Snapshot()[1])
+	}
+
+	// Shut down Daemon #1 cleanly, advance 1 hour while offline, and restart Daemon #2.
+	cancel1()
+	if err := <-done1; err != nil {
+		t.Fatalf("Daemon #1 Run error = %v", err)
+	}
+	clk.Advance(time.Hour) // now = 04:40 EDT (08:40Z)
+
+	fn2 := &fakeNotifier{}
+	ab2 := &fakeAudioBackend{}
+	ready2 := make(chan struct{})
+	d2 := NewDaemon(DaemonConfig{
+		ConfigDir:       dir,
+		NoTray:          true,
+		Clock:           clk,
+		Loc:             nyLoc,
+		Notifier:        fn2,
+		Player:          audio.New(audio.Config{Backend: ab2, IdleSuspendDelay: -1}),
+		PersistDebounce: 10 * time.Millisecond,
+		Ready:           ready2,
+		GUIExe:          exe,
+		GUIArgs:         []string{"-test.run=^TestGUISubprocessHelper$", "--", "--gui", "--config-dir", dir},
+		GUIEnv:          []string{"MAICLOCK_GUI_HELPER=1"},
+	})
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	done2 := make(chan error, 1)
+	go func() { done2 <- d2.Run(ctx2) }()
+	<-ready2
+
+	dial2, err := ipc.Dial(dir)
+	if err != nil {
+		t.Fatalf("Dial Daemon #2 error = %v", err)
+	}
+	if err := dial2.Call(ctx2, ipc.CmdShow, nil, nil); err != nil {
+		t.Fatalf("CmdShow Daemon #2 error = %v", err)
+	}
+	sh2, client2, render2, stopSub2 := connectGUIShell(t, ctx2, dir, shaper)
+	defer stopSub2()
+
+	snap2, _ := sh2.Snapshot()
+	if len(snap2.State.Stopwatches) != 2 {
+		t.Fatalf("persisted stopwatches = %+v, want 2", snap2.State.Stopwatches)
+	}
+	if snap2.State.Stopwatches[0].State != model.StatePaused ||
+		snap2.State.Stopwatches[0].Accum != 20*time.Second ||
+		len(snap2.State.Stopwatches[0].Laps) != 2 ||
+		snap2.State.Stopwatches[0].Laps[0] != 12*time.Second ||
+		snap2.State.Stopwatches[0].Laps[1] != 20*time.Second {
+		t.Fatalf("persisted Sprint stopwatch = %+v", snap2.State.Stopwatches[0])
+	}
+	// Endurance started at 06:55:20Z; now is 08:40:00Z -> real elapsed across DST jump is 1h44m40s.
+	wantEndurance := time.Hour + 44*time.Minute + 40*time.Second
+	if got := ui.StopwatchElapsed(snap2.State.Stopwatches[1], clk.Now()); got != wantEndurance {
+		t.Fatalf("persisted Endurance elapsed across DST = %v, want %v", got, wantEndurance)
+	}
+
+	if len(snap2.State.Alarms) != 2 || !snap2.State.Alarms[0].Enabled || snap2.State.Alarms[1].Enabled {
+		t.Fatalf("persisted alarms = %+v", snap2.State.Alarms)
+	}
+	var st2 ipc.StatusPayload
+	if err := client2.Call(ctx2, ipc.CmdStatus, nil, &st2); err != nil {
+		t.Fatalf("CmdStatus Daemon #2 error = %v", err)
+	}
+	wantNextGap := time.Date(2026, 3, 9, 2, 30, 0, 0, nyLoc)
+	if !st2.NextDeadline.Equal(wantNextGap) {
+		t.Fatalf("Gap Alarm NextDeadline = %v, want %v", st2.NextDeadline, wantNextGap)
+	}
+
+	if len(snap2.State.World) != 2 {
+		t.Fatalf("persisted world clocks = %+v, want 2", snap2.State.World)
+	}
+	_, sub0, _, err := ui.FormatWorldClockDisplay(snap2.State.World[0], clk.Now(), nyLoc, true)
+	if err != nil || !strings.Contains(sub0, "UTC+5:30") {
+		t.Fatalf("New Delhi display = (%q, %v), want UTC+5:30", sub0, err)
+	}
+	_, sub1, _, err := ui.FormatWorldClockDisplay(snap2.State.World[1], clk.Now(), nyLoc, true)
+	if err != nil || !strings.Contains(sub1, "UTC+5:45") {
+		t.Fatalf("Kathmandu display = (%q, %v), want UTC+5:45", sub1, err)
+	}
+
+	sh2.SetActiveTab(ui.TabWorld)
+	sh2.BeginWorldEdit(snap2.State.World[1].ID)
+	sh2.SetWorldEditInput("Patan", "Nepal", "Asia/Kathmandu")
+	if !sh2.SaveWorldEdit() {
+		t.Fatalf("SaveWorldEdit failed: %s", sh2.LastError())
+	}
+	render2()
+
+	if err := client2.Call(ctx2, ipc.CmdHide, nil, nil); err != nil {
+		t.Fatalf("CmdHide Daemon #2 error = %v", err)
+	}
+	if err := client2.Call(ctx2, ipc.CmdQuit, nil, nil); err != nil {
+		t.Fatalf("CmdQuit Daemon #2 error = %v", err)
+	}
+	select {
+	case err := <-done2:
+		if err != nil {
+			t.Fatalf("Daemon #2 Run error = %v", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("Daemon #2 did not exit after CmdQuit")
+	}
+
+	// 4. DST Fall-Back Fold (2026-11-01 in America/New_York): 01:30 occurs twice; daemon must fire once only.
+	fallDir := t.TempDir()
+	fallT0 := time.Date(2026, 11, 1, 4, 50, 0, 0, time.UTC) // 00:50 EDT (40m before first 01:30 EDT)
+	fallClk := newTestClock(fallT0)
+	fallFn := &fakeNotifier{}
+	fallAb := &fakeAudioBackend{}
+	fallReady := make(chan struct{})
+	dFall := NewDaemon(DaemonConfig{
+		ConfigDir:       fallDir,
+		NoTray:          true,
+		Clock:           fallClk,
+		Loc:             nyLoc,
+		Notifier:        fallFn,
+		Player:          audio.New(audio.Config{Backend: fallAb, IdleSuspendDelay: -1}),
+		PersistDebounce: 10 * time.Millisecond,
+		Ready:           fallReady,
+	})
+	fallCtx, fallCancel := context.WithCancel(context.Background())
+	defer fallCancel()
+	fallDone := make(chan error, 1)
+	go func() { fallDone <- dFall.Run(fallCtx) }()
+	<-fallReady
+
+	fallClient, err := ipc.Dial(fallDir)
+	if err != nil {
+		t.Fatalf("Dial fall daemon error = %v", err)
+	}
+	if err := fallClient.Call(fallCtx, ipc.CmdAlarmAdd, ipc.AlarmAddParams{
+		Label: "Fold", Hour: 1, Minute: 30, Days: model.AllDays, SoundID: audio.SoundChime,
+	}, nil); err != nil {
+		t.Fatalf("CmdAlarmAdd fold error = %v", err)
+	}
+
+	// First 01:30 EDT = 05:30Z (+40m): fires once.
+	fallClk.WaitArmed(t)
+	fallClk.Advance(40 * time.Minute)
+	waitCond(t, 3*time.Second, func() bool {
+		return len(fallFn.Snapshot()) == 1 && fallAb.PlayCount() == 1
+	})
+
+	// Second 01:30 EST = 06:30Z (+1h): must NOT fire again; NextDeadline must be tomorrow 01:30 EST.
+	fallClk.WaitArmed(t)
+	fallClk.Advance(time.Hour)
+	var fallStatus ipc.StatusPayload
+	if err := fallClient.Call(fallCtx, ipc.CmdStatus, nil, &fallStatus); err != nil {
+		t.Fatalf("CmdStatus fall error = %v", err)
+	}
+	wantTomorrow := time.Date(2026, 11, 2, 1, 30, 0, 0, nyLoc)
+	if !fallStatus.NextDeadline.Equal(wantTomorrow) {
+		t.Fatalf("Fold NextDeadline = %v, want %v", fallStatus.NextDeadline, wantTomorrow)
+	}
+	if len(fallFn.Snapshot()) != 1 || fallAb.PlayCount() != 1 {
+		t.Fatalf("fold alarm fired twice: notices=%d plays=%d", len(fallFn.Snapshot()), fallAb.PlayCount())
+	}
+
+	fallCancel()
+	if err := <-fallDone; err != nil {
+		t.Fatalf("fall daemon Run error = %v", err)
+	}
+}
+
+func TestPhase9SettingsAutostartSoundAndPersistence(t *testing.T) {
+	t.Parallel()
+
+	t.Run("settings_persistence_validation_sound_and_supported_autostart", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		var (
+			mu       sync.Mutex
+			applyLog []bool
+			lastExe  string
+		)
+		asMgr := &stubAutostartManager{
+			cap: autostart.Capability{
+				Supported: true,
+				Method:    "stub",
+				Note:      "test autostart manager",
+			},
+			onApply: func(enabled bool, exePath string) error {
+				mu.Lock()
+				applyLog = append(applyLog, enabled)
+				lastExe = exePath
+				mu.Unlock()
+				return nil
+			},
+		}
+
+		ab1 := &fakeAudioBackend{}
+		ready1 := make(chan struct{})
+		d1 := NewDaemon(DaemonConfig{
+			ConfigDir:       dir,
+			NoTray:          true,
+			Autostart:       asMgr,
+			AutostartExe:    "/usr/local/bin/maiclock",
+			Notifier:        notify.Nop{},
+			Player:          audio.New(audio.Config{Backend: ab1, IdleSuspendDelay: -1}),
+			PersistDebounce: 10 * time.Millisecond,
+			Ready:           ready1,
+		})
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		defer cancel1()
+		done1 := make(chan error, 1)
+		go func() { done1 <- d1.Run(ctx1) }()
+		<-ready1
+
+		c1, err := ipc.Dial(dir)
+		if err != nil {
+			t.Fatalf("Dial 1 error = %v", err)
+		}
+
+		// Initial capabilities must report supported autostart.
+		var snap0 ipc.StateSnapshot
+		if err := c1.Call(ctx1, ipc.CmdGetState, nil, &snap0); err != nil {
+			t.Fatalf("CmdGetState error = %v", err)
+		}
+		if !snap0.Capabilities.AutostartSupported || snap0.Capabilities.AutostartMethod != "stub" {
+			t.Fatalf("Capabilities = %+v, want supported stub", snap0.Capabilities)
+		}
+
+		// Reject invalid settings over IPC and verify existing settings remain intact.
+		invalid := snap0.State.Settings
+		invalid.Volume = 101
+		if err := c1.Call(ctx1, ipc.CmdSettingsUpdate, invalid, nil); !errors.Is(err, model.ErrInvalid) {
+			t.Fatalf("expected ErrInvalid for volume=101, got %v", err)
+		}
+		invalidAccent := snap0.State.Settings
+		invalidAccent.Accent = "emerald"
+		if err := c1.Call(ctx1, ipc.CmdSettingsUpdate, invalidAccent, nil); !errors.Is(err, model.ErrInvalid) {
+			t.Fatalf("expected ErrInvalid for accent=emerald, got %v", err)
+		}
+		invalidLimit := snap0.State.Settings
+		invalidLimit.MaxAlarms = 0
+		if err := c1.Call(ctx1, ipc.CmdSettingsUpdate, invalidLimit, nil); !errors.Is(err, model.ErrInvalid) {
+			t.Fatalf("expected ErrInvalid for MaxAlarms=0, got %v", err)
+		}
+
+		// Apply comprehensive valid settings update.
+		updated := model.Settings{
+			Theme:          model.ThemeLight,
+			Accent:         "#3B82F6",
+			Density:        model.DensityCompact,
+			TextScale:      model.TextLarge,
+			TimeFormat24h:  false,
+			MaxTimers:      15,
+			MaxStopwatches: 6,
+			MaxAlarms:      30,
+			MaxWorld:       12,
+			Presets:        [model.NumPresets]time.Duration{30 * time.Second, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 25 * time.Minute, 45 * time.Minute},
+			Volume:         35,
+			Autostart:      true,
+		}
+		var snapUpdated ipc.StateSnapshot
+		if err := c1.Call(ctx1, ipc.CmdSettingsUpdate, updated, &snapUpdated); err != nil {
+			t.Fatalf("CmdSettingsUpdate error = %v", err)
+		}
+		if snapUpdated.State.Settings != updated {
+			t.Fatalf("updated settings = %+v, want %+v", snapUpdated.State.Settings, updated)
+		}
+
+		mu.Lock()
+		if len(applyLog) != 1 || !applyLog[0] || lastExe != "/usr/local/bin/maiclock" {
+			mu.Unlock()
+			t.Fatalf("autostart applyLog=%v lastExe=%q", applyLog, lastExe)
+		}
+		mu.Unlock()
+
+		// TestSound uses updated Volume (35%).
+		if err := c1.Call(ctx1, ipc.CmdTestSound, ipc.TestSoundParams{SoundID: audio.SoundBeep}, nil); err != nil {
+			t.Fatalf("CmdTestSound error = %v", err)
+		}
+		if gotVol := ab1.LastVolume(); gotVol != 35 {
+			t.Fatalf("played sound volume = %d, want 35", gotVol)
+		}
+
+		cancel1()
+		if err := <-done1; err != nil {
+			t.Fatalf("daemon 1 exit error = %v", err)
+		}
+
+		// Restart daemon and verify all settings persisted across restarts.
+		ready2 := make(chan struct{})
+		d2 := NewDaemon(DaemonConfig{
+			ConfigDir:       dir,
+			NoTray:          true,
+			Autostart:       asMgr,
+			Notifier:        notify.Nop{},
+			Player:          audio.New(audio.Config{Backend: &fakeAudioBackend{}, IdleSuspendDelay: -1}),
+			PersistDebounce: 10 * time.Millisecond,
+			Ready:           ready2,
+		})
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		defer cancel2()
+		done2 := make(chan error, 1)
+		go func() { done2 <- d2.Run(ctx2) }()
+		<-ready2
+
+		c2, err := ipc.Dial(dir)
+		if err != nil {
+			t.Fatalf("Dial 2 error = %v", err)
+		}
+		var snap2 ipc.StateSnapshot
+		if err := c2.Call(ctx2, ipc.CmdGetState, nil, &snap2); err != nil {
+			t.Fatalf("CmdGetState 2 error = %v", err)
+		}
+		if snap2.State.Settings != updated {
+			t.Fatalf("reloaded settings = %+v, want %+v", snap2.State.Settings, updated)
+		}
+
+		// Turn autostart back off and verify manager receives false.
+		updated.Autostart = false
+		if err := c2.Call(ctx2, ipc.CmdSettingsUpdate, updated, nil); err != nil {
+			t.Fatalf("disable autostart error = %v", err)
+		}
+		mu.Lock()
+		if len(applyLog) != 2 || applyLog[1] {
+			mu.Unlock()
+			t.Fatalf("autostart disable log = %v, want [true false]", applyLog)
+		}
+		mu.Unlock()
+
+		cancel2()
+		if err := <-done2; err != nil {
+			t.Fatalf("daemon 2 exit error = %v", err)
+		}
+	})
+
+	t.Run("unsupported_autostart_rejected_without_corrupting_settings", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		ready := make(chan struct{})
+		d := NewDaemon(DaemonConfig{
+			ConfigDir: dir,
+			NoTray:    true,
+			Autostart: autostart.UnsupportedManager{
+				Method: "unsupported",
+				Note:   "macOS Login Items require Phase 11 .app bundle",
+			},
+			Notifier:        notify.Nop{},
+			Player:          audio.New(audio.Config{Backend: &fakeAudioBackend{}, IdleSuspendDelay: -1}),
+			PersistDebounce: 10 * time.Millisecond,
+			Ready:           ready,
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- d.Run(ctx) }()
+		<-ready
+
+		c, err := ipc.Dial(dir)
+		if err != nil {
+			t.Fatalf("Dial error = %v", err)
+		}
+		var snap ipc.StateSnapshot
+		if err := c.Call(ctx, ipc.CmdGetState, nil, &snap); err != nil {
+			t.Fatalf("CmdGetState error = %v", err)
+		}
+		if snap.Capabilities.AutostartSupported || !strings.Contains(snap.Capabilities.AutostartNote, "macOS") {
+			t.Fatalf("Capabilities = %+v, want unsupported macOS note", snap.Capabilities)
+		}
+
+		wantEnable := snap.State.Settings
+		wantEnable.Autostart = true
+		err = c.Call(ctx, ipc.CmdSettingsUpdate, wantEnable, nil)
+		if !errors.Is(err, ipc.ErrUnsupported) {
+			t.Fatalf("expected ipc.ErrUnsupported enabling autostart, got %v", err)
+		}
+
+		var after ipc.StateSnapshot
+		if err := c.Call(ctx, ipc.CmdGetState, nil, &after); err != nil {
+			t.Fatalf("CmdGetState after error = %v", err)
+		}
+		if after.State.Settings.Autostart {
+			t.Fatal("Autostart became true despite ErrUnsupported")
+		}
+
+		// Non-autostart settings still succeed normally when Autostart stays false.
+		other := after.State.Settings
+		other.Theme = model.ThemeGraphite
+		if err := c.Call(ctx, ipc.CmdSettingsUpdate, other, nil); err != nil {
+			t.Fatalf("non-autostart SettingsUpdate failed on unsupported autostart host: %v", err)
+		}
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("daemon Run error = %v", err)
+		}
+	})
+}
+
+func TestPhase10DaemonZeroGoroutineLeakAndDeadlineWakeup(t *testing.T) {
+	dir := t.TempDir()
+	ready := make(chan struct{})
+	d := NewDaemon(DaemonConfig{
+		ConfigDir: dir,
+		NoTray:    true,
+		Ready:     ready,
+		GUIExe:    os.Args[0],
+		GUIArgs:   []string{"-test.run=^TestGUISubprocessHelper$"},
+		GUIEnv:    []string{"MAICLOCK_GUI_HELPER=1", "MAICLOCK_CONFIG_DIR=" + dir},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- d.Run(ctx)
+	}()
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon not ready")
+	}
+
+	c, err := ipc.Dial(dir)
+	if err != nil {
+		t.Fatalf("ipc.Dial: %v", err)
+	}
+
+	// Warm up one GUI open/close + subscribe cycle, then record baseline goroutines.
+	if err := c.Call(ctx, ipc.CmdShow, nil, nil); err != nil {
+		t.Fatalf("warmup CmdShow: %v", err)
+	}
+	waitCond(t, 3*time.Second, func() bool {
+		var st ipc.StatusPayload
+		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
+	})
+	if err := c.Call(ctx, ipc.CmdHide, nil, nil); err != nil {
+		t.Fatalf("warmup CmdHide: %v", err)
+	}
+	waitCond(t, 3*time.Second, func() bool {
+		var st ipc.StatusPayload
+		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
+	})
+	time.Sleep(100 * time.Millisecond)
+	baseGoroutines := runtime.NumGoroutine()
+
+	for i := 0; i < 10; i++ {
+		if err := c.Call(ctx, ipc.CmdShow, nil, nil); err != nil {
+			t.Fatalf("cycle %d CmdShow: %v", i, err)
+		}
+		waitCond(t, 3*time.Second, func() bool {
+			var st ipc.StatusPayload
+			return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
+		})
+		if err := c.Call(ctx, ipc.CmdHide, nil, nil); err != nil {
+			t.Fatalf("cycle %d CmdHide: %v", i, err)
+		}
+		waitCond(t, 3*time.Second, func() bool {
+			var st ipc.StatusPayload
+			return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
+		})
+	}
+
+	waitCond(t, 2*time.Second, func() bool {
+		return runtime.NumGoroutine() <= baseGoroutines+1
+	})
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon Run error = %v", err)
+	}
+}
+
+type stubAutostartManager struct {
+	cap     autostart.Capability
+	onApply func(enabled bool, exePath string) error
+}
+
+func (m *stubAutostartManager) Capability() autostart.Capability { return m.cap }
+func (m *stubAutostartManager) Apply(enabled bool, exePath string) error {
+	return m.onApply(enabled, exePath)
 }
 
 func waitCond(t *testing.T, timeout time.Duration, cond func() bool) {

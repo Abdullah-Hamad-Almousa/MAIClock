@@ -335,6 +335,9 @@ func (s *Shell) SavePresetEdits() bool {
 	if s.lastError != "" {
 		return false
 	}
+	for i := 0; i < model.NumPresets; i++ {
+		s.settingsPresetEditors[i].SetText(FormatPresetInput(parsed[i]))
+	}
 	s.presetEditMode = false
 	s.clearFocusPending = true
 	return true
@@ -344,7 +347,9 @@ func (s *Shell) SavePresetEdits() bool {
 func (s *Shell) ResetPresetsToDefault() {
 	defs := model.DefaultPresets()
 	for i := 0; i < model.NumPresets; i++ {
-		s.presetEditors[i].SetText(FormatPresetInput(defs[i]))
+		txt := FormatPresetInput(defs[i])
+		s.presetEditors[i].SetText(txt)
+		s.settingsPresetEditors[i].SetText(txt)
 	}
 	s.updateSettings(func(cfg *model.Settings) {
 		cfg.Presets = defs
@@ -633,9 +638,31 @@ func (s *Shell) processTimerClicks(gtx layout.Context) {
 }
 
 func (s *Shell) hasFocusedEditor(gtx layout.Context) bool {
-	if s.activeTab != TabTimer || s.activeOverlay != OverlayNone || s.menuOpen {
+	if s.menuOpen {
 		return false
 	}
+	switch s.activeOverlay {
+	case OverlaySettings:
+		return s.hasFocusedSettingsEditor(gtx)
+	case OverlayNone:
+	default:
+		return false
+	}
+	switch s.activeTab {
+	case TabTimer:
+		return s.hasFocusedTimerEditor(gtx)
+	case TabStopwatch:
+		return s.hasFocusedStopwatchEditor(gtx)
+	case TabAlarms:
+		return s.hasFocusedAlarmEditor(gtx)
+	case TabWorld:
+		return s.hasFocusedWorldEditor(gtx)
+	default:
+		return false
+	}
+}
+
+func (s *Shell) hasFocusedTimerEditor(gtx layout.Context) bool {
 	if gtx.Focused(&s.hoursEditor) ||
 		gtx.Focused(&s.minsEditor) ||
 		gtx.Focused(&s.secsEditor) ||
@@ -1150,16 +1177,17 @@ func (s *Shell) layoutEditorBox(gtx layout.Context, pal Palette, met Metrics, ed
 
 	m := op.Record(gtx.Ops)
 	boxDims := layout.Inset{Top: 7, Bottom: 7, Left: 9, Right: 9}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		if ed.Len() == 0 && !focused && hint != "" {
-			// Still call ed.Layout so it registers its click/focus hitbox on the field.
-			return layout.Stack{}.Layout(gtx,
-				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Regular, met.Body, pal.DisabledText, ed.Alignment, 1, hint)
-				}),
-				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-					return ed.Layout(gtx, s.shaper.Shaper, s.shaper.Regular, met.Body, textMat, selMat)
-				}),
-			)
+			hDims := s.paintText(gtx, s.shaper.Regular, met.Body, pal.DisabledText, ed.Alignment, 1, hint)
+			edGtx := gtx
+			edGtx.Constraints.Min.X = edGtx.Constraints.Max.X
+			edGtx.Constraints.Min.Y = max(edGtx.Constraints.Min.Y, hDims.Size.Y)
+			edDims := ed.Layout(edGtx, s.shaper.Shaper, s.shaper.Regular, met.Body, textMat, selMat)
+			return layout.Dimensions{
+				Size:     image.Point{X: max(edDims.Size.X, hDims.Size.X), Y: max(edDims.Size.Y, hDims.Size.Y)},
+				Baseline: edDims.Baseline,
+			}
 		}
 		return ed.Layout(gtx, s.shaper.Shaper, s.shaper.Regular, met.Body, textMat, selMat)
 	})

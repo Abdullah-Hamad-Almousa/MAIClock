@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"time"
 
+	"maiclock/internal/autostart"
 	"maiclock/internal/model"
 	"maiclock/internal/scheduler"
 )
@@ -70,6 +71,7 @@ const (
 	CodeLimit        = "limit"
 	CodeNotFound     = "not_found"
 	CodeState        = "state"
+	CodeUnsupported  = "unsupported"
 	CodeInternal     = "internal"
 )
 
@@ -86,6 +88,8 @@ var (
 	ErrOversized = errors.New("ipc: message exceeds size limit")
 	// ErrClosed is returned when operations run against a closed IPC server or client.
 	ErrClosed = errors.New("ipc: closed")
+	// ErrUnsupported indicates a requested host-platform feature is unsupported in this environment.
+	ErrUnsupported = errors.New("ipc: unsupported")
 )
 
 // RemoteError preserves the daemon's structured error category across IPC.
@@ -125,6 +129,8 @@ func EncodeError(err error) (code, msg string) {
 		return CodeNotFound, err.Error()
 	case errors.Is(err, scheduler.ErrState):
 		return CodeState, err.Error()
+	case errors.Is(err, autostart.ErrUnsupported):
+		return CodeUnsupported, err.Error()
 	default:
 		return CodeInternal, err.Error()
 	}
@@ -147,6 +153,8 @@ func DecodeError(code, msg string) error {
 		base = scheduler.ErrNotFound
 	case CodeState:
 		base = scheduler.ErrState
+	case CodeUnsupported:
+		base = ErrUnsupported
 	}
 	return &RemoteError{Code: code, Message: msg, base: base}
 }
@@ -183,14 +191,22 @@ type StatusPayload struct {
 	Revision           uint64    `json:"revision"`
 }
 
+// Capabilities describes optional host-platform capabilities reported by the daemon.
+type Capabilities struct {
+	AutostartSupported bool   `json:"autostart_supported"`
+	AutostartMethod    string `json:"autostart_method,omitempty"`
+	AutostartNote      string `json:"autostart_note,omitempty"`
+}
+
 // StateSnapshot is returned by CmdGetState and mutation commands.
 type StateSnapshot struct {
-	State        model.State `json:"state"`
-	Revision     uint64      `json:"revision"`
-	ServerNow    time.Time   `json:"server_now"`
-	NextDeadline time.Time   `json:"next_deadline,omitempty"`
-	WindowOpen   bool        `json:"window_open"`
-	SoundPlaying bool        `json:"sound_playing"`
+	State        model.State  `json:"state"`
+	Revision     uint64       `json:"revision"`
+	ServerNow    time.Time    `json:"server_now"`
+	NextDeadline time.Time    `json:"next_deadline,omitempty"`
+	WindowOpen   bool         `json:"window_open"`
+	SoundPlaying bool         `json:"sound_playing"`
+	Capabilities Capabilities `json:"capabilities,omitempty"`
 }
 
 // IDParams targets a single timer, stopwatch, alarm, or world clock by ID.

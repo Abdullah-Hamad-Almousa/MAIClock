@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 	"sync"
 	"time"
 
@@ -79,8 +80,8 @@ type Shell struct {
 	selectedIdx   [TabCount]int
 	inputFocused  bool
 	lastError     string
+	overlayError  string
 
-	keyTag     int
 	keyFilters []event.Filter
 
 	tabClicks         [TabCount]widget.Clickable
@@ -122,10 +123,85 @@ type Shell struct {
 	editSaveBtn          widget.Clickable
 	editCancelBtn        widget.Clickable
 
-	themeClicks   [4]widget.Clickable
-	accentClicks  [5]widget.Clickable
-	densityClicks [3]widget.Clickable
-	scaleClicks   [3]widget.Clickable
+	// Stopwatch tab state.
+	stopwatchLabelEditor   widget.Editor
+	stopwatchStartBtn      widget.Clickable
+	stopwatchAddIdleBtn    widget.Clickable
+	stopwatchCards         []stopwatchCardWidgets
+	editingStopwatchID     string
+	stopwatchEditEditor    widget.Editor
+	stopwatchEditSaveBtn   widget.Clickable
+	stopwatchEditCancelBtn widget.Clickable
+
+	// Alarms tab state.
+	alarmHourEditor          widget.Editor
+	alarmMinEditor           widget.Editor
+	alarmLabelEditor         widget.Editor
+	alarmDays                model.Days
+	alarmDayClicks           [7]widget.Clickable
+	alarmDayPresetClicks     [4]widget.Clickable
+	alarmSoundID             string
+	alarmSoundClicks         [4]widget.Clickable
+	alarmTestSoundBtn        widget.Clickable
+	alarmAddBtn              widget.Clickable
+	alarmCards               []alarmCardWidgets
+	editingAlarmID           string
+	alarmEditHourEditor      widget.Editor
+	alarmEditMinEditor       widget.Editor
+	alarmEditLabelEditor     widget.Editor
+	alarmEditDays            model.Days
+	alarmEditDayClicks       [7]widget.Clickable
+	alarmEditDayPresetClicks [4]widget.Clickable
+	alarmEditSoundID         string
+	alarmEditSoundClicks     [4]widget.Clickable
+	alarmEditSaveBtn         widget.Clickable
+	alarmEditCancelBtn       widget.Clickable
+
+	// World tab state.
+	worldSearchEditor      widget.Editor
+	worldSuggestionClicks  [maxWorldSuggestions]widget.Clickable
+	worldCustomMode        bool
+	worldCustomToggleBtn   widget.Clickable
+	worldCityEditor        widget.Editor
+	worldCountryEditor     widget.Editor
+	worldTZEditor          widget.Editor
+	worldAddCustomBtn      widget.Clickable
+	worldCards             []worldCardWidgets
+	editingWorldID         string
+	worldEditCityEditor    widget.Editor
+	worldEditCountryEditor widget.Editor
+	worldEditTZEditor      widget.Editor
+	worldEditSaveBtn       widget.Clickable
+	worldEditCancelBtn     widget.Clickable
+
+	settingsList             widget.List
+	overlayList              widget.List
+	syncedSettings           model.Settings
+	themeClicks              [4]widget.Clickable
+	accentClicks             [5]widget.Clickable
+	accentHexEditor          widget.Editor
+	accentApplyBtn           widget.Clickable
+	densityClicks            [3]widget.Clickable
+	scaleClicks              [3]widget.Clickable
+	timeFormat24Click        widget.Clickable
+	timeFormat12Click        widget.Clickable
+	volumeDecBtn             widget.Clickable
+	volumeIncBtn             widget.Clickable
+	volumeMuteBtn            widget.Clickable
+	volumeEditor             widget.Editor
+	volumeApplyBtn           widget.Clickable
+	settingsPreviewSoundID   string
+	settingsSoundClicks      [3]widget.Clickable
+	settingsTestSoundBtn     widget.Clickable
+	settingsStopSoundBtn     widget.Clickable
+	settingsPresetEditors    [model.NumPresets]widget.Editor
+	settingsPresetSaveBtn    widget.Clickable
+	settingsPresetDefaultBtn widget.Clickable
+	limitDecClicks           [4]widget.Clickable
+	limitIncClicks           [4]widget.Clickable
+	limitEditors             [4]widget.Editor
+	limitApplyBtn            widget.Clickable
+	autostartBtn             widget.Clickable
 }
 
 // NewShell constructs a Shell with default state fallback and prebuilt key filters.
@@ -150,6 +226,10 @@ func NewShell(cfg ShellConfig) *Shell {
 	}
 	s.list.Axis = layout.Vertical
 	s.initTimerTabWidgets()
+	s.initStopwatchTabWidgets()
+	s.initAlarmTabWidgets()
+	s.initWorldTabWidgets()
+	s.initOverlayWidgets()
 	if s.version == "" {
 		s.version = "dev"
 	}
@@ -185,6 +265,9 @@ func (s *Shell) ActiveTab() TabID { return s.activeTab }
 func (s *Shell) SetActiveTab(tab TabID) {
 	if tab < TabTimer || tab >= TabCount {
 		tab = TabTimer
+	}
+	if s.activeTab != tab {
+		s.list.Position = layout.Position{}
 	}
 	s.activeTab = tab
 	s.menuOpen = false
@@ -305,13 +388,12 @@ func (s *Shell) clampSelectionLocked() {
 func (s *Shell) ApplyAction(act Action) {
 	switch act.Kind {
 	case ActionSwitchTab:
+		s.closeOverlay()
 		s.SetActiveTab(act.Tab)
 	case ActionOpenSettings:
-		s.menuOpen = false
-		s.activeOverlay = OverlaySettings
+		s.openOverlay(OverlaySettings)
 	case ActionOpenHelp:
-		s.menuOpen = false
-		s.activeOverlay = OverlayHelp
+		s.openOverlay(OverlayHelp)
 	case ActionEscape:
 		if s.menuOpen {
 			s.menuOpen = false
@@ -325,8 +407,25 @@ func (s *Shell) ApplyAction(act Action) {
 			s.CancelTimerEdit()
 			return
 		}
+		if s.editingStopwatchID != "" {
+			s.CancelStopwatchEdit()
+			return
+		}
+		if s.editingAlarmID != "" {
+			s.CancelAlarmEdit()
+			return
+		}
+		if s.editingWorldID != "" {
+			s.CancelWorldEdit()
+			return
+		}
+		if s.activeTab == TabWorld && s.worldCustomMode {
+			s.worldCustomMode = false
+			s.clearFocusPending = true
+			return
+		}
 		if s.activeOverlay != OverlayNone {
-			s.activeOverlay = OverlayNone
+			s.closeOverlay()
 			return
 		}
 		if s.onCloseWindow != nil {
@@ -341,18 +440,39 @@ func (s *Shell) ApplyAction(act Action) {
 			s.onQuitDaemon()
 		}
 	case ActionSelectPrev:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.moveSelection(-1)
 	case ActionSelectNext:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.moveSelection(1)
 	case ActionAdd:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.handleAddAction()
 	case ActionToggleStartPause:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.handleToggleAction()
 	case ActionReset:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.handleResetAction()
 	case ActionDelete:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.handleDeleteAction()
 	case ActionLap:
+		if s.activeOverlay != OverlayNone {
+			return
+		}
 		s.handleLapAction()
 	}
 }
@@ -374,12 +494,19 @@ func (s *Shell) moveSelection(delta int) {
 	s.selectedIdx[s.activeTab] = idx
 }
 
+func (s *Shell) recordError(msg string) {
+	s.lastError = msg
+	if s.activeOverlay != OverlayNone {
+		s.overlayError = msg
+	}
+}
+
 func (s *Shell) dispatchCmd(cmd string, params any) bool {
 	if s.onCommand == nil {
 		return true
 	}
 	if err := s.onCommand(cmd, params); err != nil {
-		s.lastError = err.Error()
+		s.recordError(err.Error())
 		return false
 	}
 	if cmd == ipc.CmdStopSound {
@@ -388,6 +515,7 @@ func (s *Shell) dispatchCmd(cmd string, params any) bool {
 		s.mu.Unlock()
 	}
 	s.lastError = ""
+	s.overlayError = ""
 	return true
 }
 
@@ -416,16 +544,42 @@ func (s *Shell) handleAddAction() {
 			SoundID: normalizeTimerSoundID(s.timerSoundID),
 		})
 	case TabStopwatch:
+		if strings.TrimSpace(s.stopwatchLabelEditor.Text()) != "" {
+			s.SubmitNewStopwatch(true)
+			return
+		}
 		s.dispatchCmd(ipc.CmdStopwatchAdd, ipc.StopwatchAddParams{
 			Label: fmt.Sprintf("Stopwatch %d", len(snap.State.Stopwatches)+1),
 		})
 	case TabAlarms:
+		if s.hasAlarmTimeInput() {
+			s.SubmitNewAlarm()
+			return
+		}
+		lbl, err := ValidateTimerLabel(s.alarmLabelEditor.Text())
+		if err != nil {
+			s.lastError = err.Error()
+			return
+		}
+		if lbl == "" {
+			lbl = fmt.Sprintf("Alarm %d", len(snap.State.Alarms)+1)
+		}
 		s.dispatchCmd(ipc.CmdAlarmAdd, ipc.AlarmAddParams{
-			Label:  fmt.Sprintf("Alarm %d", len(snap.State.Alarms)+1),
-			Hour:   8,
-			Minute: 0,
+			Label:   lbl,
+			Hour:    8,
+			Minute:  0,
+			Days:    s.alarmDays,
+			SoundID: normalizeTimerSoundID(s.alarmSoundID),
 		})
 	case TabWorld:
+		if s.worldCustomMode && s.hasWorldCustomInput() {
+			s.SubmitCustomWorldClock()
+			return
+		}
+		if strings.TrimSpace(s.worldSearchEditor.Text()) != "" {
+			s.AddWorldFromSuggestion(0)
+			return
+		}
 		s.dispatchCmd(ipc.CmdWorldAdd, ipc.WorldAddParams{
 			City: "UTC",
 			TZ:   "UTC",
@@ -516,19 +670,29 @@ func (s *Shell) handleLapAction() {
 	s.dispatchCmd(ipc.CmdStopwatchLap, ipc.IDParams{ID: id})
 }
 
-func (s *Shell) updateSettings(mut func(*model.Settings)) {
+func (s *Shell) updateSettings(mut func(*model.Settings)) bool {
 	snap, _ := s.Snapshot()
-	next := snap.State.Settings
+	prev := snap.State.Settings
+	next := prev
 	mut(&next)
 	if err := next.Validate(); err != nil {
-		s.lastError = err.Error()
-		return
+		s.recordError(err.Error())
+		return false
 	}
-	// Apply optimistically so UI reflects immediately even before IPC echo.
+	// Apply optimistically so UI reflects immediately, reverting if daemon rejects (e.g. unsupported autostart).
 	s.mu.Lock()
 	s.snap.State.Settings = next
 	s.mu.Unlock()
-	s.dispatchCmd(ipc.CmdSettingsUpdate, next)
+	if !s.dispatchCmd(ipc.CmdSettingsUpdate, next) {
+		s.mu.Lock()
+		s.snap.State.Settings = prev
+		s.mu.Unlock()
+		return false
+	}
+	s.lastError = ""
+	s.overlayError = ""
+	s.syncSettingsEditors(next)
+	return true
 }
 
 func (s *Shell) processClicks(gtx layout.Context) {
@@ -537,10 +701,10 @@ func (s *Shell) processClicks(gtx layout.Context) {
 	}
 	if s.backdropClick.Clicked(gtx) {
 		s.menuOpen = false
-		s.activeOverlay = OverlayNone
+		s.closeOverlay()
 	}
 	if s.overlayCloseClick.Clicked(gtx) {
-		s.activeOverlay = OverlayNone
+		s.closeOverlay()
 	}
 	if s.stopSoundClick.Clicked(gtx) {
 		s.dispatchCmd(ipc.CmdStopSound, nil)
@@ -552,44 +716,17 @@ func (s *Shell) processClicks(gtx layout.Context) {
 	overlays := [4]OverlayID{OverlaySettings, OverlayShortcuts, OverlayHelp, OverlayAbout}
 	for i := range s.menuItemClicks {
 		if s.menuItemClicks[i].Clicked(gtx) {
-			s.menuOpen = false
-			s.activeOverlay = overlays[i]
+			s.openOverlay(overlays[i])
 		}
 	}
 
 	for i := range s.tabClicks {
 		if s.tabClicks[i].Clicked(gtx) {
+			s.closeOverlay()
 			s.SetActiveTab(TabID(i))
 		}
 	}
 
-	themes := [4]model.Theme{model.ThemeMidnight, model.ThemeOLED, model.ThemeLight, model.ThemeGraphite}
-	for i := range s.themeClicks {
-		if s.themeClicks[i].Clicked(gtx) {
-			t := themes[i]
-			s.updateSettings(func(cfg *model.Settings) { cfg.Theme = t })
-		}
-	}
-	for i := range s.accentClicks {
-		if s.accentClicks[i].Clicked(gtx) && i < len(AccentSwatches) {
-			hex := AccentSwatches[i].Hex
-			s.updateSettings(func(cfg *model.Settings) { cfg.Accent = hex })
-		}
-	}
-	densities := [3]model.Density{model.DensityCompact, model.DensityComfortable, model.DensitySpacious}
-	for i := range s.densityClicks {
-		if s.densityClicks[i].Clicked(gtx) {
-			d := densities[i]
-			s.updateSettings(func(cfg *model.Settings) { cfg.Density = d })
-		}
-	}
-	scales := [3]model.TextScale{model.TextSmall, model.TextMedium, model.TextLarge}
-	for i := range s.scaleClicks {
-		if s.scaleClicks[i].Clicked(gtx) {
-			sc := scales[i]
-			s.updateSettings(func(cfg *model.Settings) { cfg.TextScale = sc })
-		}
-	}
 	for i := range s.itemClicks {
 		if s.itemClicks[i].Clicked(gtx) {
 			s.setSelectedIndex(s.activeTab, i)
@@ -597,9 +734,23 @@ func (s *Shell) processClicks(gtx layout.Context) {
 	}
 }
 
+func (s *Shell) adjustSettingsLimit(idx, delta int) {
+	s.updateSettings(func(cfg *model.Settings) {
+		ptrs := [4]*int{&cfg.MaxTimers, &cfg.MaxStopwatches, &cfg.MaxAlarms, &cfg.MaxWorld}
+		if idx < 0 || idx >= len(ptrs) {
+			return
+		}
+		next := *ptrs[idx] + delta
+		if next < 1 {
+			next = 1
+		} else if next > model.MaxConfigurableLimit {
+			next = model.MaxConfigurableLimit
+		}
+		*ptrs[idx] = next
+	})
+}
+
 func (s *Shell) processKeyboard(gtx layout.Context, inputFocused bool) {
-	keyArea := clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops)
-	event.Op(gtx.Ops, &s.keyTag)
 	for {
 		ev, ok := gtx.Event(s.keyFilters...)
 		if !ok {
@@ -612,19 +763,25 @@ func (s *Shell) processKeyboard(gtx layout.Context, inputFocused bool) {
 			}
 		}
 	}
-	keyArea.Pop()
 }
 
 // Layout draws the complete MAIClock window shell and handles input and redraw scheduling.
 func (s *Shell) Layout(gtx layout.Context) layout.Dimensions {
 	s.processClicks(gtx)
+	s.processSettingsClicks(gtx)
 	s.processTimerClicks(gtx)
+	s.processStopwatchClicks(gtx)
+	s.processAlarmClicks(gtx)
+	s.processWorldClicks(gtx)
 	if s.clearFocusPending {
 		s.clearFocusPending = false
 		gtx.Execute(key.FocusCmd{Tag: nil})
 	}
 
 	snap, snapAt := s.Snapshot()
+	if s.activeOverlay != OverlaySettings && snap.State.Settings != s.syncedSettings {
+		s.syncSettingsEditors(snap.State.Settings)
+	}
 	pal, met := ResolveTheme(snap.State.Settings)
 	estimatedNow := snap.ServerNow.Add(time.Since(snapAt))
 
@@ -659,7 +816,7 @@ func (s *Shell) Layout(gtx layout.Context) layout.Dimensions {
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			if s.activeOverlay != OverlayNone {
-				return s.layoutOverlay(gtx, pal, met, snap.State.Settings)
+				return s.layoutOverlay(gtx, pal, met, snap)
 			}
 			return layout.Dimensions{}
 		}),
@@ -762,17 +919,17 @@ func (s *Shell) layoutContent(gtx layout.Context, pal Palette, met Metrics, snap
 	if count >= lim {
 		limitBanner = fmt.Sprintf("Limit %d (change in Settings)", lim)
 	}
-	if s.editingTimerID != "" {
-		found := false
-		for _, t := range snap.State.Timers {
-			if t.ID == s.editingTimerID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			s.editingTimerID = ""
-		}
+	if s.editingTimerID != "" && !hasTimerID(snap.State.Timers, s.editingTimerID) {
+		s.editingTimerID = ""
+	}
+	if s.editingStopwatchID != "" && !hasStopwatchID(snap.State.Stopwatches, s.editingStopwatchID) {
+		s.editingStopwatchID = ""
+	}
+	if s.editingAlarmID != "" && !hasAlarmID(snap.State.Alarms, s.editingAlarmID) {
+		s.editingAlarmID = ""
+	}
+	if s.editingWorldID != "" && !hasWorldID(snap.State.World, s.editingWorldID) {
+		s.editingWorldID = ""
 	}
 
 	return layout.UniformInset(met.OuterPad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -794,27 +951,66 @@ func (s *Shell) layoutContent(gtx layout.Context, pal Palette, met Metrics, snap
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				if s.activeTab == TabTimer {
-					s.list.Gap = gtx.Dp(met.Gap)
-					totalRows := s.timerTabListCount(snap.State)
-					return s.list.Layout(gtx, totalRows, func(gtx layout.Context, row int) layout.Dimensions {
+				s.list.Gap = gtx.Dp(met.Gap)
+				switch s.activeTab {
+				case TabTimer:
+					return s.list.Layout(gtx, s.timerTabListCount(snap.State), func(gtx layout.Context, row int) layout.Dimensions {
 						return s.layoutTimerListRow(gtx, pal, met, snap, now, row)
 					})
-				}
-				if count == 0 {
+				case TabStopwatch:
+					return s.list.Layout(gtx, s.stopwatchTabListCount(snap.State), func(gtx layout.Context, row int) layout.Dimensions {
+						return s.layoutStopwatchListRow(gtx, pal, met, snap, now, row)
+					})
+				case TabAlarms:
+					return s.list.Layout(gtx, s.alarmTabListCount(snap.State), func(gtx layout.Context, row int) layout.Dimensions {
+						return s.layoutAlarmListRow(gtx, pal, met, snap, row)
+					})
+				case TabWorld:
+					return s.list.Layout(gtx, s.worldTabListCount(snap.State), func(gtx layout.Context, row int) layout.Dimensions {
+						return s.layoutWorldListRow(gtx, pal, met, snap, now, row)
+					})
+				default:
 					return s.layoutEmptyState(gtx, pal, met)
 				}
-				s.ensureItemClicks(count)
-				s.list.Gap = gtx.Dp(met.Gap)
-				return s.list.Layout(gtx, count, func(gtx layout.Context, idx int) layout.Dimensions {
-					selected := idx == s.SelectedIndex(s.activeTab)
-					return s.itemClicks[idx].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return s.layoutTabItemCard(gtx, pal, met, snap.State, now, idx, selected)
-					})
-				})
 			}),
 		)
 	})
+}
+
+func hasTimerID(items []model.Timer, id string) bool {
+	for _, x := range items {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func hasStopwatchID(items []model.Stopwatch, id string) bool {
+	for _, x := range items {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAlarmID(items []model.Alarm, id string) bool {
+	for _, x := range items {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWorldID(items []model.WorldClock, id string) bool {
+	for _, x := range items {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Shell) ensureItemClicks(n int) {
@@ -880,135 +1076,6 @@ func emptyHintForTab(tab TabID) string {
 	default:
 		return ""
 	}
-}
-
-func (s *Shell) layoutTabItemCard(gtx layout.Context, pal Palette, met Metrics, st model.State, now time.Time, idx int, selected bool) layout.Dimensions {
-	pad := met.CardPad
-	if met.SlimCards {
-		pad = unit.Dp(8)
-	}
-
-	m := op.Record(gtx.Ops)
-	dims := layout.UniformInset(pad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		switch s.activeTab {
-		case TabStopwatch:
-			return s.layoutStopwatchCardBody(gtx, pal, met, st.Stopwatches[idx], now)
-		case TabAlarms:
-			return s.layoutAlarmCardBody(gtx, pal, met, st.Alarms[idx], st.Settings.TimeFormat24h)
-		case TabWorld:
-			return s.layoutWorldCardBody(gtx, pal, met, st.World[idx], now, st.Settings.TimeFormat24h)
-		default:
-			return layout.Dimensions{}
-		}
-	})
-	call := m.Stop()
-
-	sz := image.Point{X: gtx.Constraints.Max.X, Y: dims.Size.Y}
-	radius := gtx.Dp(met.CornerRadius)
-	fillRRect(gtx.Ops, sz, radius, pal.Surface)
-	borderCol := pal.Border
-	borderW := float32(1)
-	if selected {
-		borderCol = pal.Accent
-		borderW = 1.5
-	}
-	strokeRRect(gtx.Ops, sz, radius, borderW, borderCol)
-	call.Add(gtx.Ops)
-	return layout.Dimensions{Size: sz}
-}
-
-func (s *Shell) layoutStopwatchCardBody(gtx layout.Context, pal Palette, met Metrics, sw model.Stopwatch, now time.Time) layout.Dimensions {
-	elapsed := sw.Accum
-	if sw.State == model.StateRunning {
-		if d := now.Sub(sw.StartedAt); d > 0 {
-			elapsed += d
-		}
-	}
-	label := sw.Label
-	if label == "" {
-		label = "Stopwatch"
-	}
-	sub := fmt.Sprintf("%s · %d laps", string(sw.State), len(sw.Laps))
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Bold, met.Subtitle, pal.Text, text.Start, 1, label)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Regular, met.Caption, stateColor(pal, sw.State), text.Start, 1, sub)
-				}),
-			)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.End, 1, formatStopwatch(elapsed))
-		}),
-	)
-}
-
-func (s *Shell) layoutAlarmCardBody(gtx layout.Context, pal Palette, met Metrics, a model.Alarm, use24h bool) layout.Dimensions {
-	title := formatAlarmClock(a.Hour, a.Minute, use24h)
-	label := a.Label
-	if label == "" {
-		label = "Alarm"
-	}
-	status := "Off"
-	statusCol := pal.TextMuted
-	if a.Enabled {
-		status = "On"
-		statusCol = pal.Accent
-	}
-	sub := fmt.Sprintf("%s · %s", label, formatDaysSummary(a.Days))
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.Start, 1, title)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 1, sub)
-				}),
-			)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.layoutPillTag(gtx, pal.Elevated, statusCol, statusCol, met, status)
-		}),
-	)
-}
-
-func (s *Shell) layoutWorldCardBody(gtx layout.Context, pal Palette, met Metrics, wc model.WorldClock, now time.Time, use24h bool) layout.Dimensions {
-	loc, err := wc.Location()
-	timeStr := "--:--"
-	zoneSub := wc.TZ
-	if err == nil {
-		localNow := now.In(loc)
-		if use24h {
-			timeStr = localNow.Format("15:04")
-		} else {
-			timeStr = localNow.Format("3:04 PM")
-		}
-		abbr, offset := localNow.Zone()
-		zoneSub = fmt.Sprintf("%s · %s (UTC%+d)", wc.TZ, abbr, offset/3600)
-	}
-	city := wc.City
-	if wc.Country != "" {
-		city = wc.City + ", " + wc.Country
-	}
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Bold, met.Subtitle, pal.Text, text.Start, 1, city)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 1, zoneSub)
-				}),
-			)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.End, 1, timeStr)
-		}),
-	)
 }
 
 func (s *Shell) layoutTabBar(gtx layout.Context, pal Palette, met Metrics, st model.State) layout.Dimensions {
@@ -1131,244 +1198,6 @@ func (s *Shell) layoutMenuPopover(gtx layout.Context, pal Palette, met Metrics) 
 			})
 		}),
 	)
-}
-
-func (s *Shell) layoutOverlay(gtx layout.Context, pal Palette, met Metrics, settings model.Settings) layout.Dimensions {
-	return layout.Stack{}.Layout(gtx,
-		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			return s.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				fillRect(gtx.Ops, gtx.Constraints.Max, pal.Backdrop)
-				return layout.Dimensions{Size: gtx.Constraints.Max}
-			})
-		}),
-		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				maxW := min(gtx.Dp(380), gtx.Constraints.Max.X-gtx.Dp(met.OuterPad)*2)
-				maxH := gtx.Constraints.Max.Y - gtx.Dp(met.OuterPad)*2
-				cardGtx := gtx
-				cardGtx.Constraints.Min = image.Point{X: maxW}
-				cardGtx.Constraints.Max = image.Point{X: maxW, Y: maxH}
-
-				m := op.Record(cardGtx.Ops)
-				dims := layout.UniformInset(met.CardPad).Layout(cardGtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.Start, 1, s.activeOverlay.String())
-								}),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return s.layoutPillButton(gtx, &s.overlayCloseClick, true, pal.Elevated, pal.Text, pal.Border, met, "Close (Esc)")
-								}),
-							)
-						}),
-						layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return drawHairline(gtx, pal.Border)
-						}),
-						layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return s.layoutOverlayBody(gtx, pal, met, settings)
-						}),
-					)
-				})
-				call := m.Stop()
-				radius := gtx.Dp(met.CornerRadius)
-				fillRRect(gtx.Ops, dims.Size, radius, pal.Surface)
-				strokeRRect(gtx.Ops, dims.Size, radius, 1, pal.Border)
-				call.Add(gtx.Ops)
-				return dims
-			})
-		}),
-	)
-}
-
-func (s *Shell) layoutOverlayBody(gtx layout.Context, pal Palette, met Metrics, settings model.Settings) layout.Dimensions {
-	switch s.activeOverlay {
-	case OverlaySettings:
-		return s.layoutSettingsOverlay(gtx, pal, met, settings)
-	case OverlayShortcuts:
-		return s.layoutShortcutsOverlay(gtx, pal, met)
-	case OverlayHelp:
-		return s.layoutTextOverlay(gtx, pal, met, []string{
-			"MAIClock runs a lightweight daemon in the background so your timers, alarms, notifications, and sounds keep running after closing this window.",
-			"Closing this window (Esc or Ctrl+Q) frees the Gio window and GPU memory while keeping the tray menu active.",
-			"Use Ctrl+Shift+Q or Tray -> Quit to stop the background daemon completely.",
-			"CLI flags: --show, --hide, --start-timer 5m --label Tea, --status, --stop-sound, --quit.",
-		})
-	case OverlayAbout:
-		return s.layoutTextOverlay(gtx, pal, met, []string{
-			fmt.Sprintf("MAIClock (Model AI Clock) %s", s.version),
-			"RAM-first multi-timer desktop clock built with Go and pure Gio.",
-			"Window shell: Phase 6 (theme, tabs, 3-dots menu, keyboard shortcut framework, zero idle frames).",
-		})
-	default:
-		return layout.Dimensions{}
-	}
-}
-
-func (s *Shell) layoutSettingsOverlay(gtx layout.Context, pal Palette, met Metrics, settings model.Settings) layout.Dimensions {
-	themes := []struct {
-		label string
-		val   model.Theme
-	}{
-		{"Midnight", model.ThemeMidnight},
-		{"OLED", model.ThemeOLED},
-		{"Light", model.ThemeLight},
-		{"Graphite", model.ThemeGraphite},
-	}
-	densities := []struct {
-		label string
-		val   model.Density
-	}{
-		{"Compact", model.DensityCompact},
-		{"Comfy", model.DensityComfortable},
-		{"Spacious", model.DensitySpacious},
-	}
-	scales := []model.TextScale{model.TextSmall, model.TextMedium, model.TextLarge}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Theme")
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			var kids []layout.FlexChild
-			for i, t := range themes {
-				idx := i
-				opt := t
-				selected := settings.Theme == opt.val
-				kids = append(kids, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					bg, fg, bdr := pal.Elevated, pal.Text, pal.Border
-					if selected {
-						bg, fg, bdr = pal.Accent, pal.AccentFg, pal.Accent
-					}
-					return layout.Inset{Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return s.layoutPillButton(gtx, &s.themeClicks[idx], true, bg, fg, bdr, met, opt.label)
-					})
-				}))
-			}
-			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, kids...)
-		}),
-		layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Accent")
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			var kids []layout.FlexChild
-			for i, sw := range AccentSwatches {
-				idx := i
-				entry := sw
-				selected := settings.Accent == entry.Hex
-				kids = append(kids, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					col, _ := ParseHexColor(entry.Hex)
-					fg := pal.AccentFg
-					if relativeLuminance(col) <= 0.34 {
-						fg = nrgba(0xFF, 0xFF, 0xFF, 0xFF)
-					} else {
-						fg = nrgba(0x09, 0x0D, 0x12, 0xFF)
-					}
-					bdr := pal.Border
-					if selected {
-						bdr = pal.Text
-					}
-					return layout.Inset{Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return s.layoutPillButton(gtx, &s.accentClicks[idx], true, col, fg, bdr, met, entry.Name)
-					})
-				}))
-			}
-			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, kids...)
-		}),
-		layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Density")
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			var kids []layout.FlexChild
-			for i, d := range densities {
-				idx := i
-				opt := d
-				selected := settings.Density == opt.val
-				kids = append(kids, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					bg, fg, bdr := pal.Elevated, pal.Text, pal.Border
-					if selected {
-						bg, fg, bdr = pal.Accent, pal.AccentFg, pal.Accent
-					}
-					return layout.Inset{Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return s.layoutPillButton(gtx, &s.densityClicks[idx], true, bg, fg, bdr, met, opt.label)
-					})
-				}))
-			}
-			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, kids...)
-		}),
-		layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Text Size")
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			var kids []layout.FlexChild
-			for i, sc := range scales {
-				idx := i
-				opt := sc
-				selected := settings.TextScale == opt
-				kids = append(kids, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					bg, fg, bdr := pal.Elevated, pal.Text, pal.Border
-					if selected {
-						bg, fg, bdr = pal.Accent, pal.AccentFg, pal.Accent
-					}
-					return layout.Inset{Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return s.layoutPillButton(gtx, &s.scaleClicks[idx], true, bg, fg, bdr, met, string(opt))
-					})
-				}))
-			}
-			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, kids...)
-		}),
-		layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			info := fmt.Sprintf("Limits: Timers %d · Stopwatch %d · Alarms %d · World %d (full editor in Phase 9)",
-				settings.MaxTimers, settings.MaxStopwatches, settings.MaxAlarms, settings.MaxWorld)
-			return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 2, info)
-		}),
-	)
-}
-
-func (s *Shell) layoutShortcutsOverlay(gtx layout.Context, pal Palette, met Metrics) layout.Dimensions {
-	entries := shortcutCatalog
-	kids := make([]layout.FlexChild, 0, len(entries))
-	for _, e := range entries {
-		entry := e
-		kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return s.layoutPillTag(gtx, pal.Elevated, pal.Border, pal.Accent, met, entry.Keys)
-						})
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.Text, text.Start, 2, entry.Description)
-					}),
-				)
-			})
-		}))
-	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
-}
-
-func (s *Shell) layoutTextOverlay(gtx layout.Context, pal Palette, met Metrics, lines []string) layout.Dimensions {
-	kids := make([]layout.FlexChild, 0, len(lines))
-	for _, line := range lines {
-		txt := line
-		kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: met.Gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return s.paintText(gtx, s.shaper.Regular, met.Body, pal.TextMuted, text.Start, 4, txt)
-			})
-		}))
-	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 }
 
 func (s *Shell) layoutPillButton(gtx layout.Context, click *widget.Clickable, enabled bool, bg, fg, border color.NRGBA, met Metrics, label string) layout.Dimensions {
@@ -1588,6 +1417,9 @@ func formatDaysSummary(days model.Days) string {
 	}
 	if days == model.Weekdays {
 		return "Weekdays"
+	}
+	if days == alarmWeekendDays {
+		return "Weekends"
 	}
 	names := [7]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 	out := ""

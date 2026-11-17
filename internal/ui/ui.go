@@ -24,6 +24,7 @@ package ui
 import (
 	"context"
 	"runtime"
+	"time"
 
 	"maiclock/internal/ipc"
 )
@@ -38,6 +39,8 @@ type ClientConfig struct {
 	OnSnapshot  func(ipc.StateSnapshot)
 	OnEvent     func(ipc.NotificationEvent)
 	OnFocus     func()
+	OnFrame     func(tab TabID, nextInterval, frameDur time.Duration)
+	SetTabCh    <-chan TabID
 	Ready       chan<- struct{}
 }
 

@@ -1,0 +1,203 @@
+# MAIClock World Clock City Catalog (City<TAB>Country<TAB>IANA TZ)
+# Loaded lazily by the GUI when searching or viewing the World tab.
+UTC	Coordinated Universal Time	UTC
+Abidjan	Cote d'Ivoire	Africa/Abidjan
+Accra	Ghana	Africa/Accra
+Addis Ababa	Ethiopia	Africa/Addis_Ababa
+Algiers	Algeria	Africa/Algiers
+Cairo	Egypt	Africa/Cairo
+Casablanca	Morocco	Africa/Casablanca
+Dakar	Senegal	Africa/Dakar
+Dar es Salaam	Tanzania	Africa/Dar_es_Salaam
+Johannesburg	South Africa	Africa/Johannesburg
+Kampala	Uganda	Africa/Kampala
+Khartoum	Sudan	Africa/Khartoum
+Kigali	Rwanda	Africa/Kigali
+Kinshasa	DR Congo	Africa/Kinshasa
+Lagos	Nigeria	Africa/Lagos
+Luanda	Angola	Africa/Luanda
+Lusaka	Zambia	Africa/Lusaka
+Maputo	Mozambique	Africa/Maputo
+Nairobi	Kenya	Africa/Nairobi
+Tunis	Tunisia	Africa/Tunis
+Windhoek	Namibia	Africa/Windhoek
+Anchorage	United States	America/Anchorage
+Asuncion	Paraguay	America/Asuncion
+Atlanta	United States	America/New_York
+Austin	United States	America/Chicago
+Bogota	Colombia	America/Bogota
+Boston	United States	America/New_York
+Buenos Aires	Argentina	America/Argentina/Buenos_Aires
+Calgary	Canada	America/Edmonton
+Cancun	Mexico	America/Cancun
+Caracas	Venezuela	America/Caracas
+Chicago	United States	America/Chicago
+Dallas	United States	America/Chicago
+Denver	United States	America/Denver
+Detroit	United States	America/Detroit
+Edmonton	Canada	America/Edmonton
+Guatemala City	Guatemala	America/Guatemala
+Halifax	Canada	America/Halifax
+Havana	Cuba	America/Havana
+Honolulu	United States	Pacific/Honolulu
+Houston	United States	America/Chicago
+Kingston	Jamaica	America/Jamaica
+La Paz	Bolivia	America/La_Paz
+Las Vegas	United States	America/Los_Angeles
+Lima	Peru	America/Lima
+Los Angeles	United States	America/Los_Angeles
+Managua	Nicaragua	America/Managua
+Manaus	Brazil	America/Manaus
+Mexico City	Mexico	America/Mexico_City
+Miami	United States	America/New_York
+Minneapolis	United States	America/Chicago
+Monterrey	Mexico	America/Monterrey
+Montevideo	Uruguay	America/Montevideo
+Montreal	Canada	America/Toronto
+Nashville	United States	America/Chicago
+New York	United States	America/New_York
+Ottawa	Canada	America/Toronto
+Panama City	Panama	America/Panama
+Philadelphia	United States	America/New_York
+Phoenix	United States	America/Phoenix
+Portland	United States	America/Los_Angeles
+Puerto Rico	United States	America/Puerto_Rico
+Quito	Ecuador	America/Guayaquil
+Recife	Brazil	America/Recife
+Rio de Janeiro	Brazil	America/Sao_Paulo
+Salt Lake City	United States	America/Denver
+San Diego	United States	America/Los_Angeles
+San Francisco	United States	America/Los_Angeles
+San Jose	Costa Rica	America/Costa_Rica
+Santiago	Chile	America/Santiago
+Santo Domingo	Dominican Republic	America/Santo_Domingo
+Sao Paulo	Brazil	America/Sao_Paulo
+Seattle	United States	America/Los_Angeles
+St. John's	Canada	America/St_Johns
+Tijuana	Mexico	America/Tijuana
+Toronto	Canada	America/Toronto
+Vancouver	Canada	America/Vancouver
+Washington, D.C.	United States	America/New_York
+Winnipeg	Canada	America/Winnipeg
+Almaty	Kazakhstan	Asia/Almaty
+Amman	Jordan	Asia/Amman
+Ankara	Turkey	Europe/Istanbul
+Ashgabat	Turkmenistan	Asia/Ashgabat
+Baghdad	Iraq	Asia/Baghdad
+Baku	Azerbaijan	Asia/Baku
+Bangkok	Thailand	Asia/Bangkok
+Beijing	China	Asia/Shanghai
+Beirut	Lebanon	Asia/Beirut
+Bengaluru	India	Asia/Kolkata
+Bishkek	Kyrgyzstan	Asia/Bishkek
+Busan	South Korea	Asia/Seoul
+Chennai	India	Asia/Kolkata
+Colombo	Sri Lanka	Asia/Colombo
+Damascus	Syria	Asia/Damascus
+Dhaka	Bangladesh	Asia/Dhaka
+Doha	Qatar	Asia/Qatar
+Dubai	United Arab Emirates	Asia/Dubai
+Dushanbe	Tajikistan	Asia/Dushanbe
+Fukuoka	Japan	Asia/Tokyo
+Hanoi	Vietnam	Asia/Bangkok
+Ho Chi Minh City	Vietnam	Asia/Ho_Chi_Minh
+Hong Kong	China	Asia/Hong_Kong
+Hyderabad	India	Asia/Kolkata
+Islamabad	Pakistan	Asia/Karachi
+Jakarta	Indonesia	Asia/Jakarta
+Jerusalem	Israel	Asia/Jerusalem
+Kabul	Afghanistan	Asia/Kabul
+Karachi	Pakistan	Asia/Karachi
+Kathmandu	Nepal	Asia/Kathmandu
+Kolkata	India	Asia/Kolkata
+Kuala Lumpur	Malaysia	Asia/Kuala_Lumpur
+Kuwait City	Kuwait	Asia/Kuwait
+Macau	China	Asia/Macau
+Makassar	Indonesia	Asia/Makassar
+Manila	Philippines	Asia/Manila
+Mumbai	India	Asia/Kolkata
+Muscat	Oman	Asia/Muscat
+New Delhi	India	Asia/Kolkata
+Novosibirsk	Russia	Asia/Novosibirsk
+Osaka	Japan	Asia/Tokyo
+Phnom Penh	Cambodia	Asia/Phnom_Penh
+Pyongyang	North Korea	Asia/Pyongyang
+Riyadh	Saudi Arabia	Asia/Riyadh
+Sapporo	Japan	Asia/Tokyo
+Seoul	South Korea	Asia/Seoul
+Shanghai	China	Asia/Shanghai
+Shenzhen	China	Asia/Shanghai
+Singapore	Singapore	Asia/Singapore
+Taipei	Taiwan	Asia/Taipei
+Tashkent	Uzbekistan	Asia/Tashkent
+Tbilisi	Georgia	Asia/Tbilisi
+Tehran	Iran	Asia/Tehran
+Tokyo	Japan	Asia/Tokyo
+Ulaanbaatar	Mongolia	Asia/Ulaanbaatar
+Vladivostok	Russia	Asia/Vladivostok
+Yangon	Myanmar	Asia/Yangon
+Yekaterinburg	Russia	Asia/Yekaterinburg
+Yerevan	Armenia	Asia/Yerevan
+Adelaide	Australia	Australia/Adelaide
+Auckland	New Zealand	Pacific/Auckland
+Brisbane	Australia	Australia/Brisbane
+Chatham Islands	New Zealand	Pacific/Chatham
+Darwin	Australia	Australia/Darwin
+Eucla	Australia	Australia/Eucla
+Fiji	Fiji	Pacific/Fiji
+Guam	United States	Pacific/Guam
+Hobart	Australia	Australia/Hobart
+Melbourne	Australia	Australia/Melbourne
+Noumea	New Caledonia	Pacific/Noumea
+Pago Pago	American Samoa	Pacific/Pago_Pago
+Perth	Australia	Australia/Perth
+Port Moresby	Papua New Guinea	Pacific/Port_Moresby
+Suva	Fiji	Pacific/Fiji
+Sydney	Australia	Australia/Sydney
+Tahiti	French Polynesia	Pacific/Tahiti
+Wellington	New Zealand	Pacific/Auckland
+Amsterdam	Netherlands	Europe/Amsterdam
+Athens	Greece	Europe/Athens
+Barcelona	Spain	Europe/Madrid
+Belgrade	Serbia	Europe/Belgrade
+Berlin	Germany	Europe/Berlin
+Bratislava	Slovakia	Europe/Bratislava
+Brussels	Belgium	Europe/Brussels
+Bucharest	Romania	Europe/Bucharest
+Budapest	Hungary	Europe/Budapest
+Chisinau	Moldova	Europe/Chisinau
+Copenhagen	Denmark	Europe/Copenhagen
+Dublin	Ireland	Europe/Dublin
+Edinburgh	United Kingdom	Europe/London
+Frankfurt	Germany	Europe/Berlin
+Geneva	Switzerland	Europe/Zurich
+Helsinki	Finland	Europe/Helsinki
+Istanbul	Turkey	Europe/Istanbul
+Kyiv	Ukraine	Europe/Kyiv
+Lisbon	Portugal	Europe/Lisbon
+London	United Kingdom	Europe/London
+Luxembourg	Luxembourg	Europe/Luxembourg
+Madrid	Spain	Europe/Madrid
+Manchester	United Kingdom	Europe/London
+Milan	Italy	Europe/Rome
+Minsk	Belarus	Europe/Minsk
+Moscow	Russia	Europe/Moscow
+Munich	Germany	Europe/Berlin
+Oslo	Norway	Europe/Oslo
+Paris	France	Europe/Paris
+Prague	Czechia	Europe/Prague
+Reykjavik	Iceland	Atlantic/Reykjavik
+Riga	Latvia	Europe/Riga
+Rome	Italy	Europe/Rome
+Sofia	Bulgaria	Europe/Sofia
+Stockholm	Sweden	Europe/Stockholm
+Tallinn	Estonia	Europe/Tallinn
+Vienna	Austria	Europe/Vienna
+Vilnius	Lithuania	Europe/Vilnius
+Warsaw	Poland	Europe/Warsaw
+Zagreb	Croatia	Europe/Zagreb
+Zurich	Switzerland	Europe/Zurich
+Azores	Portugal	Atlantic/Azores
+Bermuda	Bermuda	Atlantic/Bermuda
+Cape Verde	Cape Verde	Atlantic/Cape_Verde
+Mauritius	Mauritius	Indian/Mauritius
