@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a problem with MAIClock.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Windows builds have not yet been runtime-tested.
+        macOS support is not yet verified, and FreeBSD support is planned.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open MAIClock
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Arch Linux
+        - Ubuntu
+        - Windows
+        - macOS (planned / untested)
+        - FreeBSD (planned)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: e.g. Ubuntu 24.04 or Windows 11
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: MAIClock version
+      description: Include the version or commit used to build the app.
+      placeholder: e.g. output of maiclock --version
+    validations:
+      required: true
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Logs, screenshots, and additional context
+      description: Include relevant details such as your desktop environment, display server, or logs. Remove private information before sharing.

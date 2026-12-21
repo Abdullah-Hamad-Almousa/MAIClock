@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an improvement or platform support for MAIClock.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the need or use case.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Describe the feature
+      description: Explain what you would like MAIClock to do.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      description: Select the relevant platform, if applicable. Windows is runtime-untested; macOS is not yet verified and FreeBSD support is planned.
+      options:
+        - Not platform-specific
+        - Arch Linux
+        - Ubuntu
+        - Windows
+        - macOS (planned / untested)
+        - FreeBSD (planned)
+        - Other
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add alternatives, examples, or screenshots that would help explain the request.
