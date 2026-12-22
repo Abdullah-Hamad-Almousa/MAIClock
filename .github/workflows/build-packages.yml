@@ -72,12 +72,14 @@ jobs:
       numeric_version: ${{ steps.meta.outputs.numeric_version }}
       commit: ${{ steps.meta.outputs.commit }}
       build_date: ${{ steps.meta.outputs.build_date }}
+      freebsd_matrix: ${{ steps.meta.outputs.freebsd_matrix }}
     steps:
       - id: meta
         env:
           IN_VERSION: ${{ inputs.version }}
           IN_COMMIT: ${{ inputs.commit }}
           IN_BUILD_DATE: ${{ inputs.build_date }}
+          IN_INCLUDE_FREEBSD_ARM64: ${{ inputs.include_freebsd_arm64 }}
         run: |
           set -euo pipefail
           VER="${IN_VERSION#v}"
@@ -91,10 +93,16 @@ jobs:
           else
             NUM_VER="0.0.0.0"
           fi
+          if [ "${IN_INCLUDE_FREEBSD_ARM64}" = "true" ]; then
+            FREEBSD_MATRIX="{\"include\":[{\"goarch\":\"amd64\",\"vm_arch\":\"x86_64\",\"go_sha256\":\"${FREEBSD_GO_AMD64_SHA256}\"},{\"goarch\":\"arm64\",\"vm_arch\":\"aarch64\",\"go_sha256\":\"${FREEBSD_GO_ARM64_SHA256}\"}]}"
+          else
+            FREEBSD_MATRIX="{\"include\":[{\"goarch\":\"amd64\",\"vm_arch\":\"x86_64\",\"go_sha256\":\"${FREEBSD_GO_AMD64_SHA256}\"}]}"
+          fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "numeric_version=${NUM_VER}" >> "$GITHUB_OUTPUT"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+          echo "freebsd_matrix=${FREEBSD_MATRIX}" >> "$GITHUB_OUTPUT"
 
   linux-native:
     name: Build Linux (${{ matrix.goarch }})
@@ -501,15 +509,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-            vm_arch: x86_64
-            go_sha256: "063e079bf195da4bc2a1f424be26f20a57d64e0b7cc951cab943e6341a4ec0d3"
-          - goarch: arm64
-            vm_arch: aarch64
-            go_sha256: "73a3ee5f5e17a67d3ae7ccd8d06c6d4e7d59cfd1bed86427bf2d42c0bd3a6701"
-    if: matrix.goarch == 'amd64' || inputs.include_freebsd_arm64
+      matrix: ${{ fromJson(needs.metadata.outputs.freebsd_matrix) }}
     steps:
       - uses: actions/checkout@v7
 
