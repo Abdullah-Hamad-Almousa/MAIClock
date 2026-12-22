@@ -37,6 +37,7 @@ type DaemonConfig struct {
 	Loc             *time.Location
 	TrayBackend     tray.Backend
 	NoTray          bool
+	ShowOnStart     bool
 	Autostart       autostart.Manager
 	AutostartExe    string
 	PersistDebounce time.Duration
@@ -62,6 +63,7 @@ type Daemon struct {
 	loc             *time.Location
 	trayBackend     tray.Backend
 	noTray          bool
+	showOnStart     bool
 	autostart       autostart.Manager
 	autostartExe    string
 	persistDebounce time.Duration
@@ -117,6 +119,7 @@ func NewDaemon(cfg DaemonConfig) *Daemon {
 		loc:             cfg.Loc,
 		trayBackend:     cfg.TrayBackend,
 		noTray:          cfg.NoTray,
+		showOnStart:     cfg.ShowOnStart,
 		autostart:       cfg.Autostart,
 		autostartExe:    cfg.AutostartExe,
 		persistDebounce: debounce,
@@ -270,6 +273,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	d.ipcSrv = srv
+
+	if d.showOnStart && d.runCtx.Err() == nil {
+		if err := d.openGUI(); err != nil && d.stderr != nil {
+			fmt.Fprintf(d.stderr, "%s: failed to open window on startup: %v\n", ExeName, err)
+		}
+	}
 
 	if d.ready != nil {
 		close(d.ready)

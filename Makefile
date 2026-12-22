@@ -12,6 +12,7 @@ EXE      := maiclock
 BIN_DIR  ?= bin
 DIST_DIR ?= dist
 VERSION  ?= dev
+RELEASE_VERSION ?= 0.1.0
 
 LDFLAGS       := -X maiclock/internal/app.version=$(VERSION)
 RELEASE_FLAGS := -trimpath -ldflags "-s -w $(LDFLAGS)"
@@ -29,9 +30,9 @@ endif
 # a stub where Gio requires CGo, while native Windows Gio builds work with or
 # without CGo).
 CROSS_CGO     ?= 0
-CROSS_TARGETS ?= linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+CROSS_TARGETS ?= linux/amd64 linux/arm64 linux/riscv64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: all check fmt fmt-check vet test build release run cross package-check clean ensure-sysroot
+.PHONY: all check fmt fmt-check vet test build release run cross versions package-check clean ensure-sysroot
 
 all: check
 
@@ -80,13 +81,27 @@ cross:
 			-o $(DIST_DIR)/$(EXE)-$$os-$$arch$$ext ./cmd/app; \
 	done
 
-## package-check: validate Linux desktop entry and packaging scripts
+## versions: build multi-platform packages and installers into ~/Desktop/versions
+versions:
+	$(GO) run ./scripts/make_versions -version $(RELEASE_VERSION)
+
+## package-check: validate Linux desktop entry, AppStream metainfo, and packaging scripts
 package-check:
 	@if command -v desktop-file-validate >/dev/null 2>&1; then \
 		desktop-file-validate packaging/linux/maiclock.desktop; \
+		desktop-file-validate packaging/linux/flatpak/io.maiclock.app.desktop; \
+	fi
+	@if command -v appstreamcli >/dev/null 2>&1; then \
+		appstreamcli validate --no-net packaging/linux/io.maiclock.app.metainfo.xml; \
 	fi
 	@bash -n packaging/linux/install.sh
+	@bash -n packaging/linux/appimage/build-appimage.sh
+	@bash -n packaging/linux/flatpak/build-flatpak.sh
+	@bash -n packaging/linux/arch/PKGBUILD
 	@bash -n packaging/macos/build-app.sh
+	@bash -n scripts/ensure-gio-sysroot.sh
+	@bash -n scripts/ensure-linux-cross.sh
+	@bash -n scripts/ensure-packaging-tools.sh
 
 clean:
 	rm -rf $(BIN_DIR) $(DIST_DIR)

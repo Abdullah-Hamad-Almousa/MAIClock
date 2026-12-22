@@ -13,6 +13,13 @@ import (
 // DesktopFileName is the XDG autostart desktop entry name managed by MAIClock.
 const DesktopFileName = "maiclock.desktop"
 
+var flatpakInfoPath = "/.flatpak-info"
+
+func isFlatpak() bool {
+	_, err := os.Stat(flatpakInfoPath)
+	return err == nil
+}
+
 // LinuxManager manages $XDG_CONFIG_HOME/autostart/maiclock.desktop.
 type LinuxManager struct {
 	autostartDir string
@@ -20,8 +27,15 @@ type LinuxManager struct {
 }
 
 // DefaultManager returns an XDG autostart manager targeting <UserConfigDir>/autostart,
-// or an UnsupportedManager when the user config directory cannot be determined.
+// or an UnsupportedManager when running inside Flatpak or when the user config
+// directory cannot be determined.
 func DefaultManager() Manager {
+	if isFlatpak() {
+		return UnsupportedManager{
+			Method: "flatpak",
+			Note:   "Inside Flatpak, configure autostart via your desktop's Startup Applications (flatpak run io.maiclock.app --daemon).",
+		}
+	}
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		return UnsupportedManager{
@@ -71,6 +85,12 @@ func (m *LinuxManager) Apply(enabled bool, exePath string) error {
 			return nil
 		}
 		return err
+	}
+
+	if strings.TrimSpace(exePath) == "" {
+		if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
+			exePath = appImage
+		}
 	}
 
 	exe, err := ResolveExecutable(exePath)

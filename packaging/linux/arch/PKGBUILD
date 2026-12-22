@@ -1,0 +1,47 @@
+# Maintainer: MAIClock Contributors <noreply@maiclock.io>
+pkgname=maiclock
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight multi-timer desktop clock built with Go and Gio'
+arch=('x86_64' 'aarch64' 'riscv64')
+url='https://github.com/Abdullah-Hamad-Almousa/MAIClock'
+license=('custom:Proprietary')
+depends=(
+  'glibc'
+  'libglvnd'
+  'wayland'
+  'libx11'
+  'libxcursor'
+  'libxfixes'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+)
+makedepends=(
+  'go'
+  'pkgconf'
+  'vulkan-headers'
+)
+optdepends=(
+  'pipewire-pulse: Audio alert playback via PipeWire/PulseAudio'
+  'alsa-lib: Fallback ALSA audio alert playback'
+  'libnotify: Desktop notification fallback'
+)
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export CGO_ENABLED=1
+  go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=${pkgver}" -o bin/maiclock ./cmd/app
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  install -Dm755 bin/maiclock "${pkgdir}/usr/bin/maiclock"
+  install -Dm644 packaging/linux/maiclock.desktop "${pkgdir}/usr/share/applications/maiclock.desktop"
+  install -Dm644 packaging/linux/maiclock.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/maiclock.svg"
+  install -Dm644 packaging/macos/maiclock.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/maiclock.png"
+  install -Dm644 assets/icons/tray.png "${pkgdir}/usr/share/icons/hicolor/32x32/apps/maiclock.png"
+  install -Dm644 packaging/linux/io.maiclock.app.metainfo.xml "${pkgdir}/usr/share/metainfo/io.maiclock.app.metainfo.xml"
+  install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

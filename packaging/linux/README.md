@@ -1,35 +1,54 @@
 # Packaging: Linux
 
-Distribution files for Freedesktop-compliant Linux desktops:
+Distribution definitions and builders for Linux across **`amd64` (`x86_64`)**, **`arm64` (`aarch64`)**, and **`riscv64`**:
 
 - `maiclock.desktop` — application launcher (`Categories=Utility;Clock;`, `StartupWMClass=maiclock`, `X-GNOME-UsesNotifications=true`)
 - `maiclock.svg` — scalable vector application icon (`hicolor/scalable/apps/maiclock.svg`)
+- `io.maiclock.app.metainfo.xml` — AppStream 1.0 metadata (`io.maiclock.app`)
 - `install.sh` — user-local (`~/.local`) or system-wide (`--prefix /usr/local`) installer and `--uninstall` helper
+- `nfpm.yaml` + `scripts/{postinstall,postremove}.sh` — builds `.deb`, `.rpm`, and Arch `.pkg.tar.zst` packages
+- `rpm/maiclock.spec` — native `rpmbuild` spec for Fedora/RHEL/openSUSE (`x86_64`, `aarch64`, `riscv64`)
+- `arch/PKGBUILD` & `arch/.SRCINFO` — native Arch Linux `makepkg` recipe (`x86_64`, `aarch64`, `riscv64`)
+- `appimage/build-appimage.sh` — builds self-contained `.AppImage` bundles (`x86_64` & `aarch64` via `AppImage/type2-runtime`; `riscv64` via `VHSgunzo/uruntime`)
+- `flatpak/io.maiclock.app.yml`, `flatpak/io.maiclock.app.desktop`, `flatpak/build-flatpak.sh` — Flatpak manifest and single-file `.flatpak` bundle builder targeting `org.freedesktop.Platform//25.08`
 
-## Build and install
+## Build all Linux formats & architectures
 
-Native Linux builds require `CGO_ENABLED=1` (Gio uses Wayland, X11, XKB, EGL, and Vulkan headers; see top-level `README.md` for `-dev` packages or `scripts/ensure-gio-sysroot.sh`).
+From an `x86_64` Linux host (no `sudo` required; cross-compiles `arm64` and `riscv64` GUI binaries with `CGO_ENABLED=1` via cached Zig + Ubuntu Noble ports sysroots in `.cache/`):
+
+```sh
+make versions RELEASE_VERSION=0.1.0
+# or Linux only:
+go run ./scripts/make_versions -version 0.1.0 -windows-arches ""
+```
+
+## Native single-format install / build
+
+Tarball / source install:
 
 ```sh
 make release
-./packaging/linux/install.sh
-```
-
-System-wide install:
-
-```sh
+./packaging/linux/install.sh                 # user-local (~/.local)
 sudo ./packaging/linux/install.sh --prefix /usr/local
-```
-
-Uninstall:
-
-```sh
 ./packaging/linux/install.sh --uninstall
 ```
 
-## Runtime behavior notes (verified on Linux `amd64`)
+Arch Linux (`makepkg`):
+
+```sh
+cd packaging/linux/arch && makepkg -si
+```
+
+Flatpak local install:
+
+```sh
+flatpak install --user path/to/io.maiclock.app-0.1.0-x86_64.flatpak
+flatpak run io.maiclock.app
+```
+
+## Runtime behavior notes
 
 - **System tray (`fyne.io/systray`):** Uses session D-Bus `org.kde.StatusNotifierItem` + `com.canonical.dbusmenu` (pure Go, no CGo, no XEmbed fallback). GNOME Shell (Wayland and X11) requires an AppIndicator extension such as Ubuntu AppIndicators / AppIndicator and KStatusNotifierItem Support. Headless sessions or panels without D-Bus SNI can use `--no-tray` plus `--show` / `--hide`.
 - **Notifications (`beeep`):** Sends silent `org.freedesktop.Notifications` calls over session D-Bus with the embedded 32x32 PNG (`image-data`), falling back to `notify-send` or `kdialog`. Requires a running desktop notification daemon. Alert sounds are played separately by `internal/audio` (`oto/v3`, PulseAudio/PipeWire or runtime `libasound.so.2`).
-- **Autostart (`Settings -> Start on login`):** Writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (default `~/.config/autostart/maiclock.desktop`) launching `<exe> --daemon`.
-- **Tested vs untested:** Verified on Ubuntu 24.04 / Zorin OS 18.1 `amd64` with GNOME Shell 46.0 (Wayland `wayland-0` and XWayland `DISPLAY=:0`) and PipeWire-PulseAudio. `linux/arm64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire are cross-built or untested at runtime.
+- **Autostart (`Settings -> Start on login`):** Writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` launching `<exe> --daemon`. When running from an AppImage, `$APPIMAGE` is recorded so autostart targets the stable `.AppImage` file rather than a temporary `/tmp/.mount_*` path. Inside Flatpak (`/.flatpak-info`), built-in autostart reports unsupported so users configure host Startup Applications (`flatpak run io.maiclock.app --daemon`).
+- **Tested vs untested:** Verified on Ubuntu 24.04 / Zorin OS 18.1 `amd64` with GNOME Shell 46.0 (Wayland `wayland-0` and XWayland `DISPLAY=:0`) and PipeWire-PulseAudio. `linux/arm64`, `linux/riscv64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire remain untested on target hardware. `riscv64` Flatpak bundles additionally require a `riscv64` Freedesktop runtime remote on the target device.

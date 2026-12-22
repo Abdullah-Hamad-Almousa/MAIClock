@@ -74,3 +74,58 @@ func TestLinuxAutostartLifecycle(t *testing.T) {
 		t.Fatalf("idempotent Apply(false) error = %v", err)
 	}
 }
+
+func TestLinuxAutostartAppImageEnv(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "autostart")
+	mgr := NewLinuxManager(dir, "")
+
+	appImagePath := "/home/user/Applications/MAIClock-0.1.0-x86_64.AppImage"
+	t.Setenv("APPIMAGE", appImagePath)
+
+	// When exePath is empty, APPIMAGE is used instead of ephemeral /tmp/.mount_* path.
+	if err := mgr.Apply(true, ""); err != nil {
+		t.Fatalf("Apply(true, \"\") with APPIMAGE error = %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, DesktopFileName))
+	if err != nil {
+		t.Fatalf("ReadFile error = %v", err)
+	}
+	if !strings.Contains(string(raw), `Exec="`+appImagePath+`" --daemon`) {
+		t.Fatalf("expected APPIMAGE in Exec=, got:\n%s", string(raw))
+	}
+
+	// Explicit exePath takes precedence over APPIMAGE.
+	if err := mgr.Apply(true, "/usr/bin/maiclock"); err != nil {
+		t.Fatalf("Apply(true, explicit) error = %v", err)
+	}
+	raw2, err := os.ReadFile(filepath.Join(dir, DesktopFileName))
+	if err != nil {
+		t.Fatalf("ReadFile error = %v", err)
+	}
+	if !strings.Contains(string(raw2), `Exec="/usr/bin/maiclock" --daemon`) {
+		t.Fatalf("expected explicit exePath to take precedence, got:\n%s", string(raw2))
+	}
+}
+
+func TestLinuxDefaultManagerFlatpakUnsupported(t *testing.T) {
+	tmpInfo := filepath.Join(t.TempDir(), ".flatpak-info")
+	if err := os.WriteFile(tmpInfo, []byte("[Application]\nname=io.maiclock.app\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile error = %v", err)
+	}
+
+	orig := flatpakInfoPath
+	flatpakInfoPath = tmpInfo
+	t.Cleanup(func() { flatpakInfoPath = orig })
+
+	mgr := DefaultManager()
+	capInfo := mgr.Capability()
+	if capInfo.Supported {
+		t.Fatalf("expected Supported=false inside Flatpak, got %+v", capInfo)
+	}
+	if capInfo.Method != "flatpak" {
+		t.Fatalf("expected Method=flatpak, got %+v", capInfo)
+	}
+	if err := mgr.Apply(true, "/app/bin/maiclock"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("expected ErrUnsupported inside Flatpak, got %v", err)
+	}
+}

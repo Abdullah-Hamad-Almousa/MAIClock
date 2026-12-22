@@ -658,6 +658,101 @@ func TestDaemonGUISubprocessLifecycleAndSingleInstance(t *testing.T) {
 	}
 }
 
+func TestNewDaemonConfigShowOnStart(t *testing.T) {
+	t.Parallel()
+
+	bareCfg := newDaemonConfig("/tmp/cfg", false, false, io.Discard)
+	if !bareCfg.ShowOnStart {
+		t.Fatalf("newDaemonConfig(daemonMode=false).ShowOnStart = false, want true")
+	}
+	if bareCfg.NoTray {
+		t.Fatalf("newDaemonConfig(noTray=false).NoTray = true, want false")
+	}
+
+	daemonCfg := newDaemonConfig("/tmp/cfg", true, true, io.Discard)
+	if daemonCfg.ShowOnStart {
+		t.Fatalf("newDaemonConfig(daemonMode=true).ShowOnStart = true, want false")
+	}
+	if !daemonCfg.NoTray {
+		t.Fatalf("newDaemonConfig(noTray=true).NoTray = false, want true")
+	}
+}
+
+func TestDaemonShowOnStartLifecycle(t *testing.T) {
+	t.Parallel()
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	for _, showOnStart := range []bool{true, false} {
+		showOnStart := showOnStart
+		name := "silent_daemon"
+		if showOnStart {
+			name = "show_on_start"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			hb := tray.NewHeadlessBackend()
+			ready := make(chan struct{})
+			d := NewDaemon(DaemonConfig{
+				ConfigDir:       dir,
+				TrayBackend:     hb,
+				ShowOnStart:     showOnStart,
+				Notifier:        notify.Nop{},
+				Player:          audio.New(audio.Config{Backend: &fakeAudioBackend{}}),
+				PersistDebounce: 15 * time.Millisecond,
+				Ready:           ready,
+				GUIExe:          exe,
+				GUIArgs:         []string{"-test.run=^TestGUISubprocessHelper$", "--", "--gui", "--config-dir", dir},
+				GUIEnv:          []string{"MAICLOCK_GUI_HELPER=1"},
+			})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- d.Run(ctx) }()
+			<-ready
+
+			c, err := ipc.Dial(dir)
+			if err != nil {
+				t.Fatalf("Dial error = %v", err)
+			}
+			var st ipc.StatusPayload
+			if err := c.Call(ctx, ipc.CmdStatus, nil, &st); err != nil {
+				t.Fatalf("CmdStatus error = %v", err)
+			}
+			if st.WindowOpen != showOnStart {
+				t.Fatalf("initial WindowOpen = %v, want %v", st.WindowOpen, showOnStart)
+			}
+
+			wantMenuTitle := "Open MAIClock"
+			if showOnStart {
+				wantMenuTitle = "Focus MAIClock Window"
+			}
+			waitCond(t, 2*time.Second, func() bool {
+				snap := hb.Snapshot()
+				return len(snap.MenuItems) > 0 && snap.MenuItems[0].Title == wantMenuTitle
+			})
+
+			if err := c.Call(ctx, ipc.CmdQuit, nil, nil); err != nil {
+				t.Fatalf("CmdQuit error = %v", err)
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("daemon Run error = %v", err)
+				}
+			case <-time.After(4 * time.Second):
+				t.Fatal("daemon did not exit after CmdQuit")
+			}
+		})
+	}
+}
+
 func TestDaemonGracefulShutdownFlushesDirtyStateAndFailsOnCorruptStore(t *testing.T) {
 	t.Parallel()
 

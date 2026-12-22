@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.maiclock.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>MAIClock</name>
+  <summary>Lightweight multi-timer desktop clock</summary>
+  <developer id="io.maiclock">
+    <name>MAIClock Contributors</name>
+  </developer>
+  <description>
+    <p>
+      MAIClock (Model AI Clock) is a lightweight, offline desktop clock focused on
+      running multiple concurrent timers with minimal idle RAM and CPU usage,
+      built in Go with a pure Gio interface.
+    </p>
+    <ul>
+      <li>Timer: multiple concurrent countdowns, 6 customizable presets, custom durations, and per-timer alert sounds.</li>
+      <li>Stopwatch: independent stopwatches with split and cumulative lap tables.</li>
+      <li>Alarms: 24h/12h alarms with repeat schedules and DST handling.</li>
+      <li>World Clock: offline searchable city timezone catalog with UTC/DST offsets and day deltas.</li>
+      <li>Background daemon with system tray controls, desktop notifications, and zero network telemetry.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">maiclock.desktop</launchable>
+  <url type="homepage">https://github.com/Abdullah-Hamad-Almousa/MAIClock</url>
+  <provides>
+    <binary>maiclock</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>Clock</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-11-24" />
+  </releases>
+</component>

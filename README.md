@@ -2,15 +2,15 @@
 
 MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on running multiple timers with minimal idle RAM and CPU use, built in Go with a pure Gio UI (`gioui.org`).
 
-> **Project status:** Phases 1–11 are implemented (`app`, `model`, `storage`, `scheduler`, `notify`, `audio`, `tray`, `ipc`, `autostart`, pure-Gio shell + Timer/Stopwatch/Alarms/World tabs, Settings/Help/About/Shortcuts dialogs, Phase 10 Linux `amd64` resource measurements, and Phase 11 distribution packaging materials). Runtime execution is currently verified **only on Linux `amd64`** (Wayland and XWayland with PipeWire-PulseAudio). Windows 11, macOS, `linux/arm64`, standalone non-Wayland native X11, and pure ALSA without PulseAudio/PipeWire remain **untested at runtime**.
+> **Project status:** Phases 1–11 are implemented (`app`, `model`, `storage`, `scheduler`, `notify`, `audio`, `tray`, `ipc`, `autostart`, pure-Gio shell + Timer/Stopwatch/Alarms/World tabs, Settings/Help/About/Shortcuts dialogs, Phase 10 Linux `amd64` resource measurements, and multi-architecture distribution packaging). Runtime execution is currently verified **only on Linux `amd64`** (Wayland and XWayland with PipeWire-PulseAudio). Windows 11 (`amd64` and `arm64`), macOS, `linux/arm64`, `linux/riscv64`, standalone non-Wayland native X11, and pure ALSA without PulseAudio/PipeWire remain **untested at runtime**.
 
 ## Quick Setup & Build
 
 ### Prerequisites
 
 - **Go 1.27.4** (`go.mod` toolchain; on machines where it is installed under `~/sdk/go1.27.4/bin`, pass `GO=$HOME/sdk/go1.27.4/bin/go`).
-- **Linux (`CGO_ENABLED=1`):** `gioui.org/app` (`v0.10.3`) requires CGo headers (`pkg-config`, Wayland, X11, XCB, XKB, EGL, GLES/GLVND, FFI, Xcursor, Vulkan headers). If those `-dev` packages are not installed globally, `Makefile` runs `scripts/ensure-gio-sysroot.sh` automatically on Linux to unpack cached `.deb` packages into `.cache/gio-sysroot`.
-- **Windows (`CGO_ENABLED=0`):** Pure-Go Win32/D3D11/EGL builds compile natively or cross-compile from Linux (`make cross`). Embedding `.ico`/`.manifest` resources via `packaging/windows/build.ps1 -EmbedResources` requires `rsrc` or MinGW `windres` on Windows.
+- **Linux (`CGO_ENABLED=1`):** `gioui.org/app` (`v0.10.3`) requires CGo headers (`pkg-config`, Wayland, X11, XCB, XKB, EGL, GLES/GLVND, FFI, Xcursor, Vulkan headers). If those `-dev` packages are not installed globally, `Makefile` runs `scripts/ensure-gio-sysroot.sh` automatically on Linux to unpack cached `.deb` packages into `.cache/gio-sysroot`. Cross-compiling `linux/arm64` and `linux/riscv64` GUI binaries on `x86_64` uses `scripts/ensure-linux-cross.sh` (cached Zig `cc` + Ubuntu Noble ports sysroot under `.cache/`).
+- **Windows (`CGO_ENABLED=0`):** Pure-Go Win32/D3D11/EGL builds compile natively or cross-compile from Linux (`make cross` or `make versions`). Embedding `.ico`/`.manifest`/`VERSIONINFO` resources works via `go-winres` (`packaging/windows/winres.json`), `rsrc`, or MinGW `windres`, and `packaging/windows/installer.nsi` builds separate `amd64` and `arm64` NSIS installers.
 - **macOS (`CGO_ENABLED=1`):** Requires native macOS compilation with Xcode Command Line Tools (`AppKit`, `QuartzCore`, `Metal`, `Foundation`, `Cocoa` for both Gio and `fyne.io/systray`). Linux `CGO_ENABLED=0` cross-builds (`dist/maiclock-darwin-*`) compile using headless UI/tray stubs only.
 
 ### Build, Install & Packaging Commands
@@ -19,20 +19,21 @@ MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on r
 |---|---|
 | `make check` | Ensures Linux sysroot, runs `fmt-check`, `vet`, `test`, and debug `build` (`bin/maiclock`) |
 | `make release VERSION=0.1.0` | Stripped native host binary (`-trimpath -ldflags "-s -w"`) -> `bin/maiclock` |
-| `make cross` | Vets and cross-compiles stripped `CGO_ENABLED=0` binaries for 6 targets -> `dist/` |
-| `make package-check` | Validates `packaging/linux/maiclock.desktop` and packaging shell scripts |
+| `make cross` | Vets and cross-compiles stripped `CGO_ENABLED=0` binaries for 7 targets -> `dist/` |
+| `make versions RELEASE_VERSION=0.1.0` | Builds Linux (`tar.gz`, `.deb`, `.rpm`, Arch `.pkg.tar.zst` + `PKGBUILD`, AppImage, Flatpak across `amd64`/`arm64`/`riscv64`), Windows (`amd64`/`arm64` `.zip` + NSIS `-setup.exe`), and `SHA256SUMS.txt` into `~/Desktop/versions` |
+| `make package-check` | Validates `.desktop` entries, AppStream metainfo, `PKGBUILD`, and packaging shell scripts |
 | `./packaging/linux/install.sh` | Installs Linux binary, `.desktop` launcher, and `hicolor` icons (default `~/.local`; supports `--prefix` and `--uninstall`) |
 | `.\packaging\windows\build.ps1` | Windows release build (`-H windowsgui` default, optional `-Console` and `-EmbedResources`) |
 | `./packaging/macos/build-app.sh` | Builds native macOS `dist/MAIClock.app` bundle with `CFBundleIdentifier` and `.icns` |
 
 Distribution materials:
-- **Linux:** `packaging/linux/maiclock.desktop`, `packaging/linux/maiclock.svg`, `packaging/linux/install.sh`, `packaging/linux/README.md`
-- **Windows:** `packaging/windows/maiclock.manifest`, `packaging/windows/maiclock.rc`, `packaging/windows/maiclock.ico`, `packaging/windows/build.ps1`, `packaging/windows/README.md`
+- **Linux:** `packaging/linux/maiclock.desktop`, `packaging/linux/maiclock.svg`, `packaging/linux/io.maiclock.app.metainfo.xml`, `packaging/linux/nfpm.yaml`, `packaging/linux/rpm/maiclock.spec`, `packaging/linux/arch/PKGBUILD`, `packaging/linux/appimage/build-appimage.sh`, `packaging/linux/flatpak/io.maiclock.app.yml`, `packaging/linux/install.sh`, `packaging/linux/README.md`
+- **Windows:** `packaging/windows/maiclock.manifest`, `packaging/windows/maiclock.rc`, `packaging/windows/winres.json`, `packaging/windows/maiclock.ico`, `packaging/windows/installer.nsi`, `packaging/windows/build.ps1`, `packaging/windows/README.md`
 - **macOS:** `packaging/macos/Info.plist`, `packaging/macos/maiclock.png`, `packaging/macos/build-app.sh`, `packaging/macos/README.md`
 
 ## Usage, CLI & Architecture
 
-Running `maiclock` with no flags starts a single-instance background daemon + system tray (or forwards `--show` over local IPC if already running). Opening the UI spawns a short-lived `maiclock --gui` child process so the OS reclaims GPU/driver memory completely when the window closes.
+Running `maiclock` with no flags starts a single-instance background daemon + system tray and opens the MAIClock window immediately (or focuses it over local IPC if already running); pass `--daemon` (used by login autostart) to start silently in the system tray. Opening the UI spawns a short-lived `maiclock --gui` child process so the OS reclaims GPU/driver memory completely when the window closes.
 
 - **CLI flags:** `--daemon`, `--no-tray`, `--gui`, `--show`, `--hide`, `--start-timer <dur> [--label <text>]`, `--stop-sound`, `--status`, `--quit`, `--config-dir <dir>` (or `MAICLOCK_CONFIG_DIR`), `--version`.
 - **Tabs & default limits (all configurable `1–100`):**
@@ -69,12 +70,12 @@ Single-key shortcuts are automatically paused while typing in a text field (`Set
 
 ## Tray Availability, Notifications & Platform Matrix
 
-| Feature | Linux (`amd64` / `arm64`) | Windows 10 / 11 | macOS (`darwin`) |
+| Feature | Linux (`amd64` / `arm64` / `riscv64`) | Windows 10 / 11 (`amd64` / `arm64`) | macOS (`darwin`) |
 |---|---|---|---|
-| **GUI Window (`gioui.org`)** | Requires `CGO_ENABLED=1` (Wayland + X11 + EGL + Vulkan). Verified on Linux `amd64` Wayland & XWayland; `arm64` cross-built headless. | Pure Go (`CGO_ENABLED=0` D3D11/EGL + Win32). Cross-compiled only; untested at runtime. | Requires `CGO_ENABLED=1` (`AppKit`/`Metal`). Cross-builds (`CGO_ENABLED=0`) use headless stub; untested at runtime. |
+| **GUI Window (`gioui.org`)** | Requires `CGO_ENABLED=1` (Wayland + X11 + EGL + Vulkan). Verified on Linux `amd64` Wayland & XWayland; `arm64` and `riscv64` cross-built with `CGO_ENABLED=1` via Zig + Ubuntu Noble ports sysroot (`make versions`). | Pure Go (`CGO_ENABLED=0` D3D11/EGL + Win32). Packaged as `.zip` and separate `amd64`/`arm64` NSIS installers; untested at runtime. | Requires `CGO_ENABLED=1` (`AppKit`/`Metal`). Cross-builds (`CGO_ENABLED=0`) use headless stub; untested at runtime. |
 | **System Tray (`fyne.io/systray`)** | Pure Go session D-Bus `org.kde.StatusNotifierItem` (no XEmbed fallback). GNOME Shell requires an AppIndicator extension. Verified on Linux `amd64`. | Pure Go hidden Win32 window + `Shell_NotifyIconW` (`tray.ico`); left-click opens window, right-click opens menu. Untested at runtime. | Requires `CGO_ENABLED=1` Cocoa `NSStatusItem`. `CGO_ENABLED=0` cross-builds return `ErrTrayUnavailable`. Untested at runtime. |
 | **Notifications (`beeep` v0.12.0)** | Session D-Bus `org.freedesktop.Notifications` (fallback `notify-send`/`kdialog`) + embedded 32x32 PNG. Requires running desktop notification daemon. Verified on Linux `amd64`. | Silent WinRT toast via COM (`go-toast`, PowerShell fallback) writing `HKCU\Software\Classes\AppUserModelId\MAIClock`; older Windows falls back to tray balloon. Obeys Windows notification/Focus Assist settings; untested at runtime. | `NSUserNotificationCenter` via `purego` (`osascript` fallback). **Outside `.app` bundles**, `beeep` swizzles `NSBundle.bundleIdentifier` to `com.apple.Terminal`; **`MAIClock.app` with `CFBundleIdentifier` (`io.maiclock.app`) is required** for native MAIClock Notification Center attribution. Untested at runtime. |
-| **Login Autostart** | Supported (tested): writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (`<exe> --daemon`). | Implemented (untested): writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock`. | Unsupported: returns `ErrUnsupported` (`autostart` switch disabled). |
+| **Login Autostart** | Supported (tested): writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (`<exe> --daemon`, honoring `$APPIMAGE` when bundled; disabled inside Flatpak). | Implemented (untested): writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock`. | Unsupported: returns `ErrUnsupported` (`autostart` switch disabled). |
 
 All notifications are sent silently (`beeep.Notify`) so `internal/audio` (`oto/v3`) owns custom chime/beep/pulse playback and volume control.
 
@@ -88,7 +89,11 @@ Measured on Linux `amd64` (kernel `7.0.0-43-generic`, Zorin OS 18.1 / Ubuntu 24.
 
 ### Known Limitations
 
-1. **Untested runtime targets:** Windows 11, macOS, `linux/arm64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire have not been executed on live hardware.
+1. **Untested runtime targets:** Windows 11 (`amd64` and `arm64`), macOS, `linux/arm64`, `linux/riscv64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire have not been executed on live hardware. Note also that `riscv64` Flatpak bundles depend on a `riscv64` Freedesktop runtime repository being configured on the target device.
 2. **Wayland occlusion throttling:** GNOME Shell Mutter withholds `wl_surface.frame` callbacks when windows are occluded; `signalClose` uses `w.Invalidate()` plus a `300ms` child exit fallback so `--hide` completes cleanly instead of hitting the daemon's `SIGKILL` timeout.
 3. **Windows `-H windowsgui` CLI stdio:** Building with `-H windowsgui` hides console popups for tray/autostart launches, meaning interactive console flags (`--status`, `--help`, `--version`) require stdout redirection or a console-subsystem build.
 4. **macOS `CGO_ENABLED=0` & Login Items:** Cross-compiled `darwin` binaries do not include Cocoa GUI/tray support, and macOS Login Items (`Settings.Autostart`) and code signing/notarization are not yet implemented.
+
+## License
+
+Copyright (c) 2026 Abdullah Hamad Almousa. All Rights Reserved. See [LICENSE](LICENSE) for details.

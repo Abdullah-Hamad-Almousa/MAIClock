@@ -1,0 +1,38 @@
+id: io.maiclock.app
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
+command: maiclock
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --socket=pulseaudio
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+modules:
+  - name: maiclock
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin
+      env:
+        CGO_ENABLED: '1'
+        GOFLAGS: -mod=readonly
+    build-commands:
+      - go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=0.1.0" -o maiclock ./cmd/app
+      - install -Dm755 maiclock /app/bin/maiclock
+      - install -Dm644 packaging/linux/flatpak/io.maiclock.app.desktop /app/share/applications/io.maiclock.app.desktop
+      - install -Dm644 packaging/linux/maiclock.svg /app/share/icons/hicolor/scalable/apps/io.maiclock.app.svg
+      - install -Dm644 packaging/macos/maiclock.png /app/share/icons/hicolor/512x512/apps/io.maiclock.app.png
+      - install -Dm644 assets/icons/tray.png /app/share/icons/hicolor/32x32/apps/io.maiclock.app.png
+      - sed 's|<launchable type="desktop-id">maiclock.desktop</launchable>|<launchable type="desktop-id">io.maiclock.app.desktop</launchable>|' packaging/linux/io.maiclock.app.metainfo.xml > io.maiclock.app.metainfo.xml
+      - install -Dm644 io.maiclock.app.metainfo.xml /app/share/metainfo/io.maiclock.app.metainfo.xml
+      - install -Dm644 README.md /app/share/doc/maiclock/README.md
+    sources:
+      - type: dir
+        path: ../../..

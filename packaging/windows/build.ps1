@@ -22,9 +22,20 @@ try {
     $CreatedSyso = $false
 
     if ($EmbedResources) {
+        $goWinres = Get-Command go-winres -ErrorAction SilentlyContinue
         $windres = Get-Command windres -ErrorAction SilentlyContinue
         $rsrc = Get-Command rsrc -ErrorAction SilentlyContinue
-        if ($windres) {
+        if ($goWinres) {
+            $WinresArgs = @("make", "--in", (Join-Path $PSScriptRoot "winres.json"), "--arch", $Arch, "--out", (Join-Path $RepoRoot "cmd\app\rsrc"))
+            if ($Version -match '^\d+\.\d+\.\d+(\.\d+)?') {
+                $WinresArgs += @("--file-version", $Version, "--product-version", $Version)
+            }
+            & $goWinres.Source @WinresArgs
+            if ($LASTEXITCODE -ne 0) {
+                exit $LASTEXITCODE
+            }
+            $CreatedSyso = $true
+        } elseif ($windres) {
             Push-Location $PSScriptRoot
             try {
                 & $windres.Source -i maiclock.rc -o $SysoPath -O coff
@@ -36,7 +47,7 @@ try {
             & $rsrc.Source -manifest (Join-Path $PSScriptRoot "maiclock.manifest") -ico (Join-Path $PSScriptRoot "maiclock.ico") -arch $Arch -o $SysoPath
             $CreatedSyso = $true
         } else {
-            throw "Neither 'windres' nor 'rsrc' was found on PATH; cannot embed Windows resources."
+            throw "Neither 'go-winres', 'windres', nor 'rsrc' was found on PATH; cannot embed Windows resources."
         }
     }
 

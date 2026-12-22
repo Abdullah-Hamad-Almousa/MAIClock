@@ -54,7 +54,7 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 
 	showVersion := fs.Bool("version", false, "print version and exit")
 	configDir := fs.String("config-dir", os.Getenv("MAICLOCK_CONFIG_DIR"), "override configuration and IPC runtime directory")
-	daemonMode := fs.Bool("daemon", false, "run background daemon without forwarding to an existing instance")
+	daemonMode := fs.Bool("daemon", false, "run background daemon in the tray without opening a window or forwarding to an existing instance")
 	noTray := fs.Bool("no-tray", false, "run daemon without a system tray icon")
 	guiMode := fs.Bool("gui", false, "run the on-demand GUI window process")
 	showWin := fs.Bool("show", false, "open or focus the MAIClock window on the running daemon")
@@ -129,11 +129,7 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	debug.SetGCPercent(50)
 	debug.SetMemoryLimit(24 << 20)
 
-	d := NewDaemon(DaemonConfig{
-		ConfigDir: dir,
-		NoTray:    *noTray,
-		Stderr:    stderr,
-	})
+	d := NewDaemon(newDaemonConfig(dir, *daemonMode, *noTray, stderr))
 	err := d.Run(ctx)
 	if err == nil {
 		return 0
@@ -148,6 +144,15 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 
 	fmt.Fprintf(stderr, "%s: %v\n", ExeName, err)
 	return 1
+}
+
+func newDaemonConfig(dir string, daemonMode, noTray bool, stderr io.Writer) DaemonConfig {
+	return DaemonConfig{
+		ConfigDir:   dir,
+		NoTray:      noTray,
+		ShowOnStart: !daemonMode,
+		Stderr:      stderr,
+	}
 }
 
 func runIPCCommand(

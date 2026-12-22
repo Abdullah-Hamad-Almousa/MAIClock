@@ -1,28 +1,38 @@
 # Packaging: Windows
 
-Distribution resources for Windows 10/11 (`windows/amd64` and `windows/arm64`):
+Distribution resources and installers for Windows 10/11 (**`windows/amd64`** and **`windows/arm64`**):
 
 - `maiclock.manifest` — `asInvoker` trustInfo, Common Controls v6, and `PerMonitorV2` DPI awareness
 - `maiclock.ico` — multi-resolution icon (`16x16`, `32x32`, `48x48`, `256x256`) at Win32 resource ID `1` (`gioui.org/app` loads `IDI_APPLICATION` then icon ID `1` for window/titlebar icons)
-- `maiclock.rc` — Win32 resource script binding `maiclock.ico`, `maiclock.manifest`, and `VERSIONINFO`
-- `build.ps1` — PowerShell release build helper (supports `-Console` and `-EmbedResources`)
+- `winres.json` — `go-winres` configuration binding `maiclock.ico`, `maiclock.manifest`, and `VERSIONINFO` for both `amd64` and `arm64`
+- `maiclock.rc` — legacy Win32 resource script for `windres`
+- `installer.nsi` — Unicode NSIS installer producing separate per-architecture installers (`maiclock-<ver>-windows-amd64-setup.exe` and `maiclock-<ver>-windows-arm64-setup.exe`)
+- `build.ps1` — PowerShell release build helper (supports `-Arch`, `-Console`, and `-EmbedResources` via `go-winres`, `windres`, or `rsrc`)
 
-## Build options and the `-H windowsgui` vs CLI tradeoff
+## Build options and installers
 
 Windows binaries cross-compile cleanly with `CGO_ENABLED=0` (`gioui.org/app` uses pure-Go D3D11/EGL and Win32; `fyne.io/systray` uses pure-Go Win32 `Shell_NotifyIconW`).
 
-- **Desktop GUI release (`-H windowsgui`, default in `build.ps1`):** Prevents a black console window from flashing when launching `maiclock.exe` from Explorer, Start Menu, `HKCU\...\Run\MAIClock` (`--daemon`), or when the daemon spawns `maiclock.exe --gui`. Tradeoff: GUI-subsystem executables do not print `--status`, `--version`, or `--help` to an interactive PowerShell/Command Prompt console unless stdout/stderr is redirected (e.g. `.\maiclock.exe --status | Out-String`).
-- **Console build (`-Console` / `make cross`):** Keeps standard terminal stdout/stderr working interactively, but opens a console window when started from Explorer or login autostart.
+- **From Linux (produces portable `.zip` and separate `amd64` & `arm64` NSIS `-setup.exe` installers in `~/Desktop/versions/windows/`):**
+  ```sh
+  go run ./scripts/make_versions -version 0.1.0 -linux-arches ""
+  ```
+- **From Windows PowerShell (with `go-winres`, `windres`, or `rsrc` on `PATH`):**
+  ```powershell
+  .\packaging\windows\build.ps1 -Version 0.1.0 -Arch amd64 -EmbedResources
+  .\packaging\windows\build.ps1 -Version 0.1.0 -Arch arm64 -EmbedResources
+  ```
 
-Embedding icon/manifest resources into `cmd/app` before linking (optional; requires `rsrc` or MinGW `windres` on Windows):
+### NSIS Installer (`installer.nsi`) features
 
-```powershell
-# With Win32 resources (via rsrc or windres on PATH) and GUI subsystem:
-.\packaging\windows\build.ps1 -Version 0.1.0 -EmbedResources
+- Separate `amd64` (`x64`) and `arm64` (`ARM64`) installers; the ARM64 installer checks `IsWow64Process2` and refuses to install on non-ARM64 Windows systems, while the x64 installer alerts ARM64 users that a native ARM64 installer is available.
+- Per-user installation into `%LOCALAPPDATA%\Programs\MAIClock` (no UAC elevation required), cleanly shutting down any running `maiclock.exe --quit` before upgrading or uninstalling.
+- Start Menu shortcuts, optional Desktop shortcut, optional Windows login autostart (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock`), and Apps & Features / Add-Remove Programs uninstaller registration (preserves user data in `%APPDATA%\maiclock`).
 
-# Pure-Go release without resource compiler (console attached):
-go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=0.1.0" -o dist\maiclock.exe .\cmd\app
-```
+### `-H windowsgui` vs CLI tradeoff
+
+- **Desktop GUI release (`-H windowsgui`, default):** Prevents a black console window from flashing when launching `maiclock.exe` from Explorer, Start Menu, `HKCU\...\Run\MAIClock` (`--daemon`), or when the daemon spawns `maiclock.exe --gui`. Tradeoff: GUI-subsystem executables do not print `--status`, `--version`, or `--help` to an interactive PowerShell/Command Prompt console unless stdout/stderr is redirected (e.g. `.\maiclock.exe --status | Out-String`).
+- **Console build (`-Console` / `-windows-console`):** Keeps standard terminal stdout/stderr working interactively, but opens a console window when started from Explorer or login autostart.
 
 ## Notification, tray, and autostart requirements (code-verified, runtime-untested)
 
@@ -30,4 +40,4 @@ go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=0.1.0" -o di
 - **System tray:** `fyne.io/systray` creates a hidden message-only Win32 window and `Shell_NotifyIconW` icon using embedded 32x32 `tray.ico`; left-click opens/focuses the MAIClock window and right-click opens the menu.
 - **Autostart:** Enabling autostart in Settings writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock` with `"<exe>" --daemon`.
 
-> **Verification caveat:** Windows 10/11 builds are verified via `CGO_ENABLED=0 GOOS=windows` compilation and `go vet` from Linux (`windows/amd64` and `windows/arm64`). Runtime GUI rendering, tray interaction, toast notifications, `oto` WASAPI audio, and `build.ps1` execution have not yet been tested on live Windows hardware.
+> **Verification caveat:** Windows 10/11 binaries (`amd64` and `arm64`) and NSIS installers are verified via `CGO_ENABLED=0 GOOS=windows` compilation, `go vet`, `go-winres` `.rsrc` embedding, and `makensis` compilation on Linux. Runtime GUI rendering, installer UI execution, tray interaction, toast notifications, `oto` WASAPI audio, and `build.ps1` execution have not yet been tested on live Windows hardware.
