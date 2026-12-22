@@ -1,5 +1,9 @@
 # MAIClock
 
+[![Release](https://img.shields.io/github/v/release/Abdullah-Hamad-Almousa/MAIClock)](https://github.com/Abdullah-Hamad-Almousa/MAIClock/releases/latest)
+[![Release Status](https://github.com/Abdullah-Hamad-Almousa/MAIClock/actions/workflows/release.yml/badge.svg)](https://github.com/Abdullah-Hamad-Almousa/MAIClock/actions/workflows/release.yml)
+[![Downloads](https://img.shields.io/github/downloads/Abdullah-Hamad-Almousa/MAIClock/total)](https://github.com/Abdullah-Hamad-Almousa/MAIClock/releases)
+
 MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on running multiple timers with minimal idle RAM and CPU use, built in Go with a pure Gio UI (`gioui.org`).
 
 > **Project status:** `app`, `model`, `storage`, `scheduler`, `notify`, `audio`, `tray`, `ipc`, `autostart`, pure-Gio shell + Timer/Stopwatch/Alarms/World tabs, Settings/Help/About/Shortcuts dialogs, Linux `amd64` resource measurements, and multi-platform packaging + GitHub Actions CI are implemented. Local runtime verification has been performed on **Linux `amd64`** (Wayland and XWayland with PipeWire-PulseAudio). Headless CI smoke checks cover Linux (`amd64`/`arm64`), Windows (`amd64`), macOS (`arm64`/`amd64`), and FreeBSD (`amd64`). Full GUI runtime execution on Windows 11 (`amd64`/`arm64`), macOS, FreeBSD, `linux/arm64`, `linux/riscv64`, standalone native X11, and pure ALSA without PulseAudio/PipeWire remains to be verified on interactive desktops.
