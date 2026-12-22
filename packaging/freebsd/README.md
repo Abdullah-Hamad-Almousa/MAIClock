@@ -17,6 +17,7 @@ sudo pkg install -y \
   libXcursor \
   libXfixes \
   libxkbcommon \
+  libglvnd \
   mesa-libs \
   vulkan-headers \
   pkgconf \
@@ -84,7 +85,7 @@ Flags:
 
 ## Runtime dependencies & desktop notes
 
-- **Required (declared in `+MANIFEST`):** `libX11`, `libXcursor`, `libXfixes`, `libxkbcommon`, `wayland`, `mesa-libs`.
+- **Required (declared in `+MANIFEST`):** `libX11`, `libXcursor`, `libXfixes`, `libxkbcommon`, `wayland`, `libglvnd`, `mesa-libs`.
 - **Audio alerts (`oto/v3`):** `oto/v3` has no native `/dev/dsp` OSS backend; it tries PulseAudio/PipeWire-Pulse first and then `libasound.so.2`. Install `pulseaudio` or `pipewire` (or `alsa-lib` + `alsa-plugins` for ALSA-OSS).
 - **System tray (`fyne.io/systray`):** Uses session D-Bus `org.kde.StatusNotifierItem` (`DBUS_SESSION_BUS_ADDRESS` must be set; otherwise MAIClock cleanly reports tray unavailable).
 - **Notifications (`beeep` v0.12.0):** Uses session D-Bus `org.freedesktop.Notifications` or `notify-send` (`libnotify`).

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -116,7 +117,7 @@ func FormatDesktopExec(exePath, configDir string) (string, error) {
 		if err := validatePathString("config dir", configDir); err != nil {
 			return "", err
 		}
-		args = append(args, "--config-dir", quoteDesktopArg(filepath.Clean(configDir)))
+		args = append(args, "--config-dir", quoteDesktopArg(path.Clean(configDir)))
 	}
 	return strings.Join(args, " "), nil
 }

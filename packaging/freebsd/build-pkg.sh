@@ -240,6 +240,7 @@ EOF
 	dep_entry "libXfixes" "x11/libXfixes"; printf ',\n'
 	dep_entry "libxkbcommon" "x11/libxkbcommon"; printf ',\n'
 	dep_entry "wayland" "graphics/wayland"; printf ',\n'
+	dep_entry "libglvnd" "graphics/libglvnd"; printf ',\n'
 	dep_entry "mesa-libs" "graphics/mesa-libs"; printf '\n'
 	cat <<'EOF'
   },
