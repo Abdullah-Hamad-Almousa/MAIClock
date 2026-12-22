@@ -245,6 +245,10 @@ func (s *Shell) SetSnapshot(snap ipc.StateSnapshot) {
 		snap.ServerNow = time.Now()
 	}
 	s.mu.Lock()
+	if snap.Revision > 0 && s.snap.Revision > 0 && snap.Revision < s.snap.Revision {
+		s.mu.Unlock()
+		return
+	}
 	s.snap = snap
 	s.snapMonoAt = time.Now()
 	s.clampSelectionLocked()

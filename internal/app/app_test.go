@@ -1912,8 +1912,8 @@ func TestPhase10DaemonZeroGoroutineLeakAndDeadlineWakeup(t *testing.T) {
 		NoTray:    true,
 		Ready:     ready,
 		GUIExe:    os.Args[0],
-		GUIArgs:   []string{"-test.run=^TestGUISubprocessHelper$"},
-		GUIEnv:    []string{"MAICLOCK_GUI_HELPER=1", "MAICLOCK_CONFIG_DIR=" + dir},
+		GUIArgs:   []string{"-test.run=^TestGUISubprocessHelper$", "--", "--gui", "--config-dir", dir},
+		GUIEnv:    []string{"MAICLOCK_GUI_HELPER=1"},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
