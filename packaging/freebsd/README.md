@@ -26,6 +26,8 @@ sudo pkg install -y \
 
 > **Note on `vulkan-headers`:** Gio requires `vulkan-headers` at compile time unless you build with `-tags novulkan`.
 >
+> **Note on `freebsd/arm64`:** Go's external linker on `freebsd/arm64` requires GNU `ld.bfd` (issue #35197). Install `binutils` (`sudo pkg install -y binutils`) in addition to the packages above.
+>
 > **Note on `go` version:** `go.mod` pins Go `1.27.4`. If FreeBSD `pkg`'s `go` package is older, install the official tarball (`go1.27.4.freebsd-amd64.tar.gz` or `go1.27.4.freebsd-arm64.tar.gz`) and prepend it to `PATH`.
 
 ## Building from source (`gmake` vs `go build`)

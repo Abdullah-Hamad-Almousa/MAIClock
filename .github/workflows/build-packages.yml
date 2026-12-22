@@ -530,6 +530,9 @@ jobs:
           prepare: |
             pkg install -y \
               wayland libX11 libXcursor libXfixes libxkbcommon libglvnd mesa-libs vulkan-headers pkgconf
+            if [ "${TARGET_GOARCH}" = "arm64" ]; then
+              pkg install -y binutils
+            fi
             GO_TAR="go${GO_VERSION}.freebsd-${TARGET_GOARCH}.tar.gz"
             fetch -o "/tmp/${GO_TAR}" "https://go.dev/dl/${GO_TAR}"
             ACTUAL_SHA="$(sha256 -q "/tmp/${GO_TAR}")"
@@ -542,10 +545,14 @@ jobs:
             rm -f "/tmp/${GO_TAR}"
           run: |
             set -eu
-            export PATH="/usr/local/go/bin:$PATH"
+            export PATH="/usr/local/go/bin:/usr/local/bin:$PATH"
             export CGO_ENABLED=1
             export CGO_CFLAGS="-I/usr/local/include"
             export CGO_LDFLAGS="-L/usr/local/lib"
+            if [ "$TARGET_GOARCH" = "arm64" ]; then
+              ln -sf /usr/local/bin/ld.bfd /usr/bin/ld.bfd 2>/dev/null || true
+              clang -fuse-ld=bfd -Wl,--version
+            fi
             go version
 
             mkdir -p dist /tmp/maiclock-stage

@@ -15,7 +15,7 @@ MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on r
 - **Windows (`CGO_ENABLED=0`):** Pure-Go Win32/D3D11/EGL builds compile natively or cross-compile from Unix. Embedding `.ico`/`.manifest`/`VERSIONINFO` resources uses `go-winres` (`packaging/windows/winres.json`), and `packaging/windows/installer.nsi` builds separate `amd64` and `arm64` NSIS installers (`makensis`).
 - **macOS (`CGO_ENABLED=1`):** Requires native macOS compilation with Xcode Command Line Tools (`AppKit`, `QuartzCore`, `Metal`, `Foundation`, `Cocoa` for both Gio and `fyne.io/systray`).
 - **FreeBSD (`CGO_ENABLED=1`):** Install build dependencies with `pkg`:
-  - Build deps: `wayland`, `libX11`, `libXcursor`, `libXfixes`, `libxkbcommon`, `libglvnd`, `mesa-libs`, `vulkan-headers`, `pkgconf` (note: `vulkan-headers` is required by Gio unless building with `-tags novulkan`)
+  - Build deps: `wayland`, `libX11`, `libXcursor`, `libXfixes`, `libxkbcommon`, `libglvnd`, `mesa-libs`, `vulkan-headers`, `pkgconf` (plus `binutils` on `freebsd/arm64` for Go's `ld.bfd`; `vulkan-headers` is required by Gio unless building with `-tags novulkan`)
   - Official Go 1.27.4 tarball if `pkg` Go lags `go.mod`
   - Recommended runtime audio & notification deps: `pulseaudio` or `pipewire` (or `alsa-lib` + `alsa-plugins` for ALSA-OSS), plus `libnotify` and a running session D-Bus (`oto/v3` uses PulseAudio/PipeWire-Pulse or ALSA, not raw `/dev/dsp` OSS).
 
