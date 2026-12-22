@@ -44,8 +44,8 @@ VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Abdullah Hamad Almousa. All Rights Reserved."
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "${REPO_ROOT}/packaging/windows/maiclock.ico"
-!define MUI_UNICON "${REPO_ROOT}/packaging/windows/maiclock.ico"
+!define MUI_ICON "${REPO_ROOT}\packaging\windows\maiclock.ico"
+!define MUI_UNICON "${REPO_ROOT}\packaging\windows\maiclock.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\maiclock.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch MAIClock"
 
@@ -90,8 +90,8 @@ Section "MAIClock (required)" SecCore
     Sleep 400
 
   File "/oname=maiclock.exe" "${EXE_PATH}"
-  File "/oname=README.md" "${REPO_ROOT}/README.md"
-  File "/oname=WINDOWS_README.md" "${REPO_ROOT}/packaging/windows/README.md"
+  File "/oname=README.md" "${REPO_ROOT}\README.md"
+  File "/oname=WINDOWS_README.md" "${REPO_ROOT}\packaging\windows\README.md"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 

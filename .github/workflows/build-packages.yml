@@ -155,7 +155,8 @@ jobs:
             libvulkan-dev \
             libffi-dev \
             squashfs-tools \
-            flatpak
+            flatpak \
+            librsvg2-common
 
       - name: Install pinned nfpm and AppImage runtime
         run: |
