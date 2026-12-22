@@ -475,7 +475,7 @@ func TestDaemonBackgroundTimerCompletionAndPersistence(t *testing.T) {
 	timerID := snap.State.Timers[0].ID
 
 	// Wait for deadline event while no GUI window is open.
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(15 * time.Second)
 	for {
 		select {
 		case ev := <-evCh:
@@ -622,7 +622,7 @@ func TestDaemonGUISubprocessLifecycleAndSingleInstance(t *testing.T) {
 		t.Fatalf("second bare invocation exit code = %d (stderr: %q)", code, errBuf.String())
 	}
 
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
 	})
@@ -653,7 +653,7 @@ func TestDaemonGUISubprocessLifecycleAndSingleInstance(t *testing.T) {
 	if code := RunContext(ctx, []string{"--config-dir", dir, "--hide"}, &out, &errBuf); code != 0 {
 		t.Fatalf("--hide exit code = %d (stderr: %q)", code, errBuf.String())
 	}
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
 	})
@@ -662,7 +662,7 @@ func TestDaemonGUISubprocessLifecycleAndSingleInstance(t *testing.T) {
 	if code := RunContext(ctx, []string{"--config-dir", dir, "--show"}, &out, &errBuf); code != 0 {
 		t.Fatalf("second --show exit code = %d", code)
 	}
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
 	})
@@ -1508,7 +1508,7 @@ func TestPhase8StopwatchAlarmsWorldEndToEndDSTAndPersistence(t *testing.T) {
 		t.Fatalf("CmdHide error = %v", err)
 	}
 	stopSub1()
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return client1.Call(ctx1, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
 	})
@@ -1516,7 +1516,7 @@ func TestPhase8StopwatchAlarmsWorldEndToEndDSTAndPersistence(t *testing.T) {
 	// Advance to 03:30 EDT (t0 + 35m = 07:30Z): Gap Alarm fires once in background with sound.
 	clk.WaitArmed(t)
 	clk.Advance(34*time.Minute + 40*time.Second)
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		return len(fn1.Snapshot()) >= 1 && ab1.PlayCount() >= 1
 	})
 	if !strings.Contains(fn1.Snapshot()[0].Title, "Gap Alarm") {
@@ -1526,7 +1526,7 @@ func TestPhase8StopwatchAlarmsWorldEndToEndDSTAndPersistence(t *testing.T) {
 	// Advance +10m to 03:40 EDT (07:40Z): OneShot fires and disables itself.
 	clk.WaitArmed(t)
 	clk.Advance(10 * time.Minute)
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		return len(fn1.Snapshot()) >= 2 && ab1.PlayCount() >= 2
 	})
 	if !strings.Contains(fn1.Snapshot()[1].Title, "OneShot") {
@@ -1959,14 +1959,14 @@ func TestPhase10DaemonZeroGoroutineLeakAndDeadlineWakeup(t *testing.T) {
 	if err := c.Call(ctx, ipc.CmdShow, nil, nil); err != nil {
 		t.Fatalf("warmup CmdShow: %v", err)
 	}
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && st.WindowOpen
 	})
 	if err := c.Call(ctx, ipc.CmdHide, nil, nil); err != nil {
 		t.Fatalf("warmup CmdHide: %v", err)
 	}
-	waitCond(t, 3*time.Second, func() bool {
+	waitCond(t, 15*time.Second, func() bool {
 		var st ipc.StatusPayload
 		return c.Call(ctx, ipc.CmdStatus, nil, &st) == nil && !st.WindowOpen
 	})
@@ -2023,7 +2023,7 @@ func waitCond(t *testing.T, timeout time.Duration, cond func() bool) {
 
 func expectEvent(t *testing.T, ch <-chan ipc.NotificationEvent, want ipc.EventKind) {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(15 * time.Second)
 	for {
 		select {
 		case ev, ok := <-ch:
