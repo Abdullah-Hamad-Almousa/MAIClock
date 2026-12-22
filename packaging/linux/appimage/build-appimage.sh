@@ -8,10 +8,18 @@ BIN_PATH=""
 ARCH=""
 VERSION="0.1.0"
 OUT_FILE=""
+RUNTIME_BIN="${APPIMAGE_RUNTIME:-}"
 
 usage() {
 	cat <<'EOF'
-Usage: build-appimage.sh --bin PATH --arch <x86_64|aarch64|riscv64> --version VER --out FILE
+Usage: build-appimage.sh --bin PATH --arch <x86_64|aarch64|riscv64> --version VER --out FILE [--runtime PATH]
+
+Options:
+  --bin PATH       Path to compiled maiclock binary (required)
+  --arch ARCH      Target arch: x86_64, aarch64, or riscv64 (required)
+  --version VER    Package version (default: 0.1.0)
+  --out FILE       Output .AppImage path (required)
+  --runtime PATH   Path to AppImage runtime binary (or set APPIMAGE_RUNTIME env var)
 EOF
 }
 
@@ -31,6 +39,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--out)
 		OUT_FILE="${2:?missing --out}"
+		shift 2
+		;;
+	--runtime)
+		RUNTIME_BIN="${2:?missing --runtime}"
 		shift 2
 		;;
 	-h|--help)
@@ -67,12 +79,12 @@ if ! command -v mksquashfs >/dev/null 2>&1; then
 	exit 1
 fi
 
-RUNTIME_BIN="$REPO_ROOT/.cache/tools/appimage/runtime-$ARCH"
-if [[ ! -s "$RUNTIME_BIN" ]]; then
-	"$REPO_ROOT/scripts/ensure-packaging-tools.sh" --appimage
+if [[ -z "$RUNTIME_BIN" ]]; then
+	echo "error: AppImage runtime not specified (pass --runtime PATH or set APPIMAGE_RUNTIME)" >&2
+	exit 1
 fi
 if [[ ! -s "$RUNTIME_BIN" ]]; then
-	echo "error: AppImage runtime not found: $RUNTIME_BIN" >&2
+	echo "error: AppImage runtime not found or empty: $RUNTIME_BIN" >&2
 	exit 1
 fi
 

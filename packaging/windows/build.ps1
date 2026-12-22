@@ -1,5 +1,7 @@
 param(
     [string]$Version = "dev",
+    [string]$Commit = "",
+    [string]$BuildDate = "",
     [string]$OutDir = "dist",
     [string]$Arch = "",
     [switch]$Console,
@@ -21,14 +23,22 @@ try {
     $SysoPath = Join-Path $RepoRoot "cmd\app\rsrc_windows_$Arch.syso"
     $CreatedSyso = $false
 
+    $CleanVersion = $Version.TrimStart('v')
+    $NumericVersion = $null
+    if ($CleanVersion -match '^(\d+\.\d+\.\d+)\.(\d+)') {
+        $NumericVersion = "$($Matches[1]).$($Matches[2])"
+    } elseif ($CleanVersion -match '^(\d+\.\d+\.\d+)') {
+        $NumericVersion = "$($Matches[1]).0"
+    }
+
     if ($EmbedResources) {
         $goWinres = Get-Command go-winres -ErrorAction SilentlyContinue
         $windres = Get-Command windres -ErrorAction SilentlyContinue
         $rsrc = Get-Command rsrc -ErrorAction SilentlyContinue
         if ($goWinres) {
             $WinresArgs = @("make", "--in", (Join-Path $PSScriptRoot "winres.json"), "--arch", $Arch, "--out", (Join-Path $RepoRoot "cmd\app\rsrc"))
-            if ($Version -match '^\d+\.\d+\.\d+(\.\d+)?') {
-                $WinresArgs += @("--file-version", $Version, "--product-version", $Version)
+            if ($NumericVersion) {
+                $WinresArgs += @("--file-version", $NumericVersion, "--product-version", $NumericVersion)
             }
             & $goWinres.Source @WinresArgs
             if ($LASTEXITCODE -ne 0) {
@@ -54,7 +64,13 @@ try {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     $OutExe = Join-Path $OutDir "maiclock.exe"
 
-    $LdFlags = "-s -w -X maiclock/internal/app.version=$Version"
+    $LdFlags = "-s -w -X maiclock/internal/app.version=$CleanVersion"
+    if ($Commit) {
+        $LdFlags = "$LdFlags -X maiclock/internal/app.commit=$Commit"
+    }
+    if ($BuildDate) {
+        $LdFlags = "$LdFlags -X maiclock/internal/app.buildDate=$BuildDate"
+    }
     if (-not $Console) {
         $LdFlags = "-H windowsgui $LdFlags"
     }

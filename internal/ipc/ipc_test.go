@@ -265,10 +265,10 @@ func TestRuntimeFileSecurityChecksUnix(t *testing.T) {
 	}
 }
 
-func TestLinuxPeerCredsSameUID(t *testing.T) {
+func TestUnixPeerCredsSameUID(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS != "linux" {
-		t.Skip("SO_PEERCRED test is Linux-specific")
+	if runtime.GOOS != "linux" && runtime.GOOS != "freebsd" && runtime.GOOS != "darwin" {
+		t.Skip("Unix peer credentials test runs only on Linux, FreeBSD, and macOS")
 	}
 
 	dir := t.TempDir()

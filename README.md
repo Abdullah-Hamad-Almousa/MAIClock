@@ -2,34 +2,62 @@
 
 MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on running multiple timers with minimal idle RAM and CPU use, built in Go with a pure Gio UI (`gioui.org`).
 
-> **Project status:** Phases 1–11 are implemented (`app`, `model`, `storage`, `scheduler`, `notify`, `audio`, `tray`, `ipc`, `autostart`, pure-Gio shell + Timer/Stopwatch/Alarms/World tabs, Settings/Help/About/Shortcuts dialogs, Phase 10 Linux `amd64` resource measurements, and multi-architecture distribution packaging). Runtime execution is currently verified **only on Linux `amd64`** (Wayland and XWayland with PipeWire-PulseAudio). Windows 11 (`amd64` and `arm64`), macOS, `linux/arm64`, `linux/riscv64`, standalone non-Wayland native X11, and pure ALSA without PulseAudio/PipeWire remain **untested at runtime**.
+> **Project status:** `app`, `model`, `storage`, `scheduler`, `notify`, `audio`, `tray`, `ipc`, `autostart`, pure-Gio shell + Timer/Stopwatch/Alarms/World tabs, Settings/Help/About/Shortcuts dialogs, Linux `amd64` resource measurements, and multi-platform packaging + GitHub Actions CI are implemented. Local runtime verification has been performed on **Linux `amd64`** (Wayland and XWayland with PipeWire-PulseAudio). Headless CI smoke checks cover Linux (`amd64`/`arm64`), Windows (`amd64`), macOS (`arm64`/`amd64`), and FreeBSD (`amd64`). Full GUI runtime execution on Windows 11 (`amd64`/`arm64`), macOS, FreeBSD, `linux/arm64`, `linux/riscv64`, standalone native X11, and pure ALSA without PulseAudio/PipeWire remains to be verified on interactive desktops.
 
 ## Quick Setup & Build
 
 ### Prerequisites
 
-- **Go 1.27.4** (`go.mod` toolchain; on machines where it is installed under `~/sdk/go1.27.4/bin`, pass `GO=$HOME/sdk/go1.27.4/bin/go`).
-- **Linux (`CGO_ENABLED=1`):** `gioui.org/app` (`v0.10.3`) requires CGo headers (`pkg-config`, Wayland, X11, XCB, XKB, EGL, GLES/GLVND, FFI, Xcursor, Vulkan headers). If those `-dev` packages are not installed globally, `Makefile` runs `scripts/ensure-gio-sysroot.sh` automatically on Linux to unpack cached `.deb` packages into `.cache/gio-sysroot`. Cross-compiling `linux/arm64` and `linux/riscv64` GUI binaries on `x86_64` uses `scripts/ensure-linux-cross.sh` (cached Zig `cc` + Ubuntu Noble ports sysroot under `.cache/`).
-- **Windows (`CGO_ENABLED=0`):** Pure-Go Win32/D3D11/EGL builds compile natively or cross-compile from Linux (`make cross` or `make versions`). Embedding `.ico`/`.manifest`/`VERSIONINFO` resources works via `go-winres` (`packaging/windows/winres.json`), `rsrc`, or MinGW `windres`, and `packaging/windows/installer.nsi` builds separate `amd64` and `arm64` NSIS installers.
-- **macOS (`CGO_ENABLED=1`):** Requires native macOS compilation with Xcode Command Line Tools (`AppKit`, `QuartzCore`, `Metal`, `Foundation`, `Cocoa` for both Gio and `fyne.io/systray`). Linux `CGO_ENABLED=0` cross-builds (`dist/maiclock-darwin-*`) compile using headless UI/tray stubs only.
+- **Go 1.27.4** (`go.mod` toolchain; if installed outside `PATH`, e.g. `~/sdk/go1.27.4/bin`, pass `GO=$HOME/sdk/go1.27.4/bin/go`).
+- **Linux (`CGO_ENABLED=1`):** `gioui.org/app` (`v0.10.3`) requires system CGo development packages:
+  - Debian / Ubuntu: `pkg-config`, `libwayland-dev`, `libx11-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxcb-xkb-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libxcursor-dev`, `libxfixes-dev`, `libxrender-dev`, `libegl-dev`, `libgles-dev`, `libglvnd-dev`, `libvulkan-dev`, `libffi-dev`
+  - Optional packaging tools: `squashfs-tools` (AppImage), `flatpak` (Flatpak), `nfpm` (`.deb`/`.rpm`/`.pkg.tar.zst`)
+- **Windows (`CGO_ENABLED=0`):** Pure-Go Win32/D3D11/EGL builds compile natively or cross-compile from Unix. Embedding `.ico`/`.manifest`/`VERSIONINFO` resources uses `go-winres` (`packaging/windows/winres.json`), and `packaging/windows/installer.nsi` builds separate `amd64` and `arm64` NSIS installers (`makensis`).
+- **macOS (`CGO_ENABLED=1`):** Requires native macOS compilation with Xcode Command Line Tools (`AppKit`, `QuartzCore`, `Metal`, `Foundation`, `Cocoa` for both Gio and `fyne.io/systray`).
+- **FreeBSD (`CGO_ENABLED=1`):** Install build dependencies with `pkg`:
+  - Build deps: `wayland`, `libX11`, `libXcursor`, `libXfixes`, `libxkbcommon`, `mesa-libs`, `vulkan-headers`, `pkgconf` (note: `vulkan-headers` is required by Gio unless building with `-tags novulkan`)
+  - Official Go 1.27.4 tarball if `pkg` Go lags `go.mod`
+  - Recommended runtime audio & notification deps: `pulseaudio` or `pipewire` (or `alsa-lib` + `alsa-plugins` for ALSA-OSS), plus `libnotify` and a running session D-Bus (`oto/v3` uses PulseAudio/PipeWire-Pulse or ALSA, not raw `/dev/dsp` OSS).
 
-### Build, Install & Packaging Commands
+### Local Build & Test Commands
 
 | Command | Purpose |
 |---|---|
-| `make check` | Ensures Linux sysroot, runs `fmt-check`, `vet`, `test`, and debug `build` (`bin/maiclock`) |
+| `make check` | Runs `fmt-check`, `vet`, `test`, and debug `build` (`bin/maiclock`) |
+| `make vet-all` | Cross-vets `linux`, `windows`, `darwin`, and `freebsd` with `CGO_ENABLED=0` |
 | `make release VERSION=0.1.0` | Stripped native host binary (`-trimpath -ldflags "-s -w"`) -> `bin/maiclock` |
-| `make cross` | Vets and cross-compiles stripped `CGO_ENABLED=0` binaries for 7 targets -> `dist/` |
-| `make versions RELEASE_VERSION=0.1.0` | Builds Linux (`tar.gz`, `.deb`, `.rpm`, Arch `.pkg.tar.zst` + `PKGBUILD`, AppImage, Flatpak across `amd64`/`arm64`/`riscv64`), Windows (`amd64`/`arm64` `.zip` + NSIS `-setup.exe`), and `SHA256SUMS.txt` into `~/Desktop/versions` |
+| `make release VERSION=0.1.0 COMMIT=<sha> BUILD_DATE=<rfc3339>` | Same as above with version metadata embedded for `--version` and About |
 | `make package-check` | Validates `.desktop` entries, AppStream metainfo, `PKGBUILD`, and packaging shell scripts |
+| `make clean` | Removes `bin/` and `dist/` |
 | `./packaging/linux/install.sh` | Installs Linux binary, `.desktop` launcher, and `hicolor` icons (default `~/.local`; supports `--prefix` and `--uninstall`) |
-| `.\packaging\windows\build.ps1` | Windows release build (`-H windowsgui` default, optional `-Console` and `-EmbedResources`) |
-| `./packaging/macos/build-app.sh` | Builds native macOS `dist/MAIClock.app` bundle with `CFBundleIdentifier` and `.icns` |
+| `./packaging/freebsd/install.sh` | POSIX `sh` installer for FreeBSD (default `/usr/local`; supports `--prefix`, `--bin`, and `--uninstall`) |
+| `./packaging/freebsd/build-pkg.sh` | Builds native FreeBSD `.pkg` archive via `pkg create` |
+| `.\packaging\windows\build.ps1` | Windows release build (`-H windowsgui` default, optional `-Console`, `-EmbedResources`, `-Commit`, `-BuildDate`) |
+| `./packaging/macos/build-app.sh` | Builds native macOS `MAIClock.app` bundle (with `.dmg` / `.zip` and optional code-signing flags) |
+
+### GitHub Actions CI & Package Builds
+
+Multi-platform builds and packages are produced by GitHub Actions rather than local cross-compilation scripts:
+
+- **`.github/workflows/ci.yml`** (runs on `push` to `master`, `pull_request`, and `workflow_dispatch`):
+  - `lint-and-validate`: `gofmt`, `go mod verify`, and `make package-check`.
+  - `test` matrix: native `go vet`, `go test`, and headless `--version` / `--daemon --no-tray` smoke tests on Linux (`amd64` with `-race` and `arm64`), Windows (`amd64`), macOS (`arm64` and `amd64`), and FreeBSD (`amd64` via `vmactions/freebsd-vm`).
+  - `packages` (on `push` to `master` and `workflow_dispatch`): invokes `build-packages.yml` and uploads development build artifacts (`retention-days: 7`).
+- **`.github/workflows/build-packages.yml`** (`workflow_call` + `workflow_dispatch`):
+  - **Linux `amd64` & `arm64`** (native `CGO_ENABLED=1`): `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst` (pinned `nfpm`), `.AppImage` (pinned `AppImage/type2-runtime` + SHA-256), `.flatpak`.
+  - **Linux `riscv64`** (`gcc-riscv64-linux-gnu` + Ubuntu Noble `riscv64` multiarch apt libs): `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage` (pinned `uruntime` v0.8.5 + SHA-256).
+  - **Windows `amd64` & `arm64`** (`CGO_ENABLED=0`, `-H windowsgui`): `.zip` and NSIS `-setup.exe`.
+  - **macOS `arm64` & `amd64`** (native `CGO_ENABLED=1`): `.dmg` and `.zip` (ad-hoc signed, with optional Developer ID hooks).
+  - **FreeBSD `amd64` & `arm64`** (native `CGO_ENABLED=1` via `vmactions/freebsd-vm` + Go 1.27.4 verified via SHA-256): `.tar.gz` and native `.pkg`.
+- **`.github/workflows/release.yml`** (GitHub Releases; configured by `.github/release.yml`):
+  - Triggered by pushing a strict semver tag (`vX.Y.Z` or `vX.Y.Z-prerelease`, e.g. `v0.1.0` or `v0.2.0-rc.1`) or manually via `workflow_dispatch` (`tag`, `draft` default `true`, `prerelease` `auto`/`true`/`false`).
+  - Calls `build-packages.yml`, verifies all downloaded assets are non-empty, generates sorted `SHA256SUMS.txt`, and creates/updates the GitHub Release with auto-generated release notes.
 
 Distribution materials:
-- **Linux:** `packaging/linux/maiclock.desktop`, `packaging/linux/maiclock.svg`, `packaging/linux/io.maiclock.app.metainfo.xml`, `packaging/linux/nfpm.yaml`, `packaging/linux/rpm/maiclock.spec`, `packaging/linux/arch/PKGBUILD`, `packaging/linux/appimage/build-appimage.sh`, `packaging/linux/flatpak/io.maiclock.app.yml`, `packaging/linux/install.sh`, `packaging/linux/README.md`
+- **Linux:** `packaging/linux/maiclock.desktop`, `packaging/linux/maiclock.svg`, `packaging/linux/io.maiclock.app.metainfo.xml`, `packaging/linux/nfpm.yaml`, `packaging/linux/rpm/maiclock.spec`, `packaging/linux/arch/PKGBUILD`, `packaging/linux/appimage/build-appimage.sh`, `packaging/linux/flatpak/build-flatpak.sh`, `packaging/linux/flatpak/io.maiclock.app.yml`, `packaging/linux/install.sh`, `packaging/linux/README.md`
 - **Windows:** `packaging/windows/maiclock.manifest`, `packaging/windows/maiclock.rc`, `packaging/windows/winres.json`, `packaging/windows/maiclock.ico`, `packaging/windows/installer.nsi`, `packaging/windows/build.ps1`, `packaging/windows/README.md`
 - **macOS:** `packaging/macos/Info.plist`, `packaging/macos/maiclock.png`, `packaging/macos/build-app.sh`, `packaging/macos/README.md`
+- **FreeBSD:** `packaging/freebsd/install.sh`, `packaging/freebsd/build-pkg.sh`, `packaging/freebsd/README.md`
 
 ## Usage, CLI & Architecture
 
@@ -46,12 +74,12 @@ Running `maiclock` with no flags starts a single-instance background daemon + sy
 ## Configuration & Storage
 
 - **State & settings file:** `<os.UserConfigDir()>/maiclock/state.json` (versioned atomic JSON; refuses newer schema versions without overwriting; backs up older versions on migration; zero network calls or telemetry).
-- **IPC runtime files:** Unix uses a `0600` domain socket inside a `0700` directory (falling back to `/tmp/maiclock-<uid>/`), `flock`, `daemon.json` (`0600` bearer token), and peer credentials (`SO_PEERCRED`/`LOCAL_PEERCRED`). Windows uses `LockFileEx`, loopback TCP, user-SID DACL, and the bearer token.
-- **Settings (`Ctrl+,`):** Themes (`Midnight`, `OLED`, `Light`, `Graphite`), `#RRGGBB` accent (emerald `#10B981` default), density (`Compact`, `Comfortable`, `Spacious`), text size (`S`/`M`/`L`), clock format (`24h`/`12h`), alert sound preview & volume (`0–100%` + mute via lazy `oto/v3` + `go-mp3`), 6 timer presets, tab item limits (`1–100`), and login autostart where supported.
+- **IPC runtime files:** Unix uses a `0600` domain socket inside a `0700` directory (falling back to `/tmp/maiclock-<uid>/`), `flock`, `daemon.json` (`0600` bearer token), and peer credentials (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on FreeBSD and macOS). Windows uses `LockFileEx`, loopback TCP, user-SID DACL, and the bearer token.
+- **Settings (`Ctrl+,` / `Cmd+,`):** Themes (`Midnight`, `OLED`, `Light`, `Graphite`), `#RRGGBB` accent (emerald `#10B981` default), density (`Compact`, `Comfortable`, `Spacious`), text size (`S`/`M`/`L`), clock format (`24h`/`12h`), alert sound preview & volume (`0–100%` + mute via lazy `oto/v3` + `go-mp3`), 6 timer presets, tab item limits (`1–100`), and login autostart.
 
 ## Keyboard Shortcuts
 
-Single-key shortcuts are automatically paused while typing in a text field (`SetInputFocused`). On macOS, use `Cmd` in place of `Ctrl`.
+Single-key shortcuts are automatically paused while typing in a text field (`SetInputFocused`). On macOS, use `Cmd` in place of `Ctrl` (including `Cmd+W` to close the window).
 
 | Shortcut | Action |
 |---|---|
@@ -65,17 +93,18 @@ Single-key shortcuts are automatically paused while typing in a text field (`Set
 | `Ctrl+,` | Open Settings |
 | `F1` | Open Help |
 | `Esc` | Dismiss menu/dialog, or close window |
-| `Ctrl+Q` | Close window (keep daemon running) |
+| `Ctrl+Q` / `Cmd+W` | Close window (keep daemon running) |
 | `Ctrl+Shift+Q` | Quit MAIClock daemon |
 
 ## Tray Availability, Notifications & Platform Matrix
 
-| Feature | Linux (`amd64` / `arm64` / `riscv64`) | Windows 10 / 11 (`amd64` / `arm64`) | macOS (`darwin`) |
-|---|---|---|---|
-| **GUI Window (`gioui.org`)** | Requires `CGO_ENABLED=1` (Wayland + X11 + EGL + Vulkan). Verified on Linux `amd64` Wayland & XWayland; `arm64` and `riscv64` cross-built with `CGO_ENABLED=1` via Zig + Ubuntu Noble ports sysroot (`make versions`). | Pure Go (`CGO_ENABLED=0` D3D11/EGL + Win32). Packaged as `.zip` and separate `amd64`/`arm64` NSIS installers; untested at runtime. | Requires `CGO_ENABLED=1` (`AppKit`/`Metal`). Cross-builds (`CGO_ENABLED=0`) use headless stub; untested at runtime. |
-| **System Tray (`fyne.io/systray`)** | Pure Go session D-Bus `org.kde.StatusNotifierItem` (no XEmbed fallback). GNOME Shell requires an AppIndicator extension. Verified on Linux `amd64`. | Pure Go hidden Win32 window + `Shell_NotifyIconW` (`tray.ico`); left-click opens window, right-click opens menu. Untested at runtime. | Requires `CGO_ENABLED=1` Cocoa `NSStatusItem`. `CGO_ENABLED=0` cross-builds return `ErrTrayUnavailable`. Untested at runtime. |
-| **Notifications (`beeep` v0.12.0)** | Session D-Bus `org.freedesktop.Notifications` (fallback `notify-send`/`kdialog`) + embedded 32x32 PNG. Requires running desktop notification daemon. Verified on Linux `amd64`. | Silent WinRT toast via COM (`go-toast`, PowerShell fallback) writing `HKCU\Software\Classes\AppUserModelId\MAIClock`; older Windows falls back to tray balloon. Obeys Windows notification/Focus Assist settings; untested at runtime. | `NSUserNotificationCenter` via `purego` (`osascript` fallback). **Outside `.app` bundles**, `beeep` swizzles `NSBundle.bundleIdentifier` to `com.apple.Terminal`; **`MAIClock.app` with `CFBundleIdentifier` (`io.maiclock.app`) is required** for native MAIClock Notification Center attribution. Untested at runtime. |
-| **Login Autostart** | Supported (tested): writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (`<exe> --daemon`, honoring `$APPIMAGE` when bundled; disabled inside Flatpak). | Implemented (untested): writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock`. | Unsupported: returns `ErrUnsupported` (`autostart` switch disabled). |
+| Feature | Linux (`amd64` / `arm64` / `riscv64`) | FreeBSD (`amd64` / `arm64`) | Windows 10 / 11 (`amd64` / `arm64`) | macOS (`arm64` / `amd64`) |
+|---|---|---|---|---|
+| **GUI Window (`gioui.org`)** | Requires `CGO_ENABLED=1` (Wayland + X11 + EGL + Vulkan). Verified on Linux `amd64` Wayland & XWayland. | Requires `CGO_ENABLED=1` (Wayland + X11 + EGL + Vulkan; `EGL_PLATFORM=x11` fallback enabled on X11). | Pure Go (`CGO_ENABLED=0` D3D11/EGL + Win32). Packaged as `.zip` and separate `amd64`/`arm64` NSIS installers. | Requires `CGO_ENABLED=1` (`AppKit`/`Metal`), built natively on macOS CI runners. |
+| **System Tray (`fyne.io/systray`)** | Pure Go session D-Bus `org.kde.StatusNotifierItem` (no XEmbed fallback). GNOME Shell requires an AppIndicator extension. | Pure Go session D-Bus `org.kde.StatusNotifierItem` with D-Bus preflight guard. | Pure Go hidden Win32 window + `Shell_NotifyIconW` (`tray.ico`); left-click opens window, right-click opens menu. | Native Cocoa `NSStatusItem` (`CGO_ENABLED=1`). |
+| **Notifications (`beeep` v0.12.0)** | Session D-Bus `org.freedesktop.Notifications` (fallback `notify-send`/`kdialog`) + embedded 32x32 PNG. | Session D-Bus `org.freedesktop.Notifications` (fallback `notify-send` via `libnotify`). | Silent WinRT toast via COM (`go-toast`, PowerShell fallback) writing `HKCU\Software\Classes\AppUserModelId\MAIClock`; older Windows falls back to tray balloon. | `NSUserNotificationCenter` via `purego` (`osascript` fallback), dispatched non-blocking so alert audio is never delayed. Requires `MAIClock.app` (`CFBundleIdentifier: io.maiclock.app`). |
+| **Audio (`oto/v3`)** | PulseAudio / PipeWire-Pulse or ALSA. | PulseAudio / PipeWire-Pulse or `alsa-lib` + `alsa-plugins` (ALSA-OSS). No raw `/dev/dsp` backend. | WASAPI via `oto/v3`. | CoreAudio / `AudioToolbox.framework` via `purego`. |
+| **Login Autostart** | Writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (`<exe> --daemon`, honoring `$APPIMAGE`; disabled inside Flatpak). | Writes `$XDG_CONFIG_HOME/autostart/maiclock.desktop` (`<exe> --daemon`). | Writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock`. | Writes `~/Library/LaunchAgents/io.maiclock.app.plist` (`RunAtLoad=true`, `KeepAlive=false`). |
 
 All notifications are sent silently (`beeep.Notify`) so `internal/audio` (`oto/v3`) owns custom chime/beep/pulse playback and volume control.
 
@@ -89,10 +118,10 @@ Measured on Linux `amd64` (kernel `7.0.0-43-generic`, Zorin OS 18.1 / Ubuntu 24.
 
 ### Known Limitations
 
-1. **Untested runtime targets:** Windows 11 (`amd64` and `arm64`), macOS, `linux/arm64`, `linux/riscv64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire have not been executed on live hardware. Note also that `riscv64` Flatpak bundles depend on a `riscv64` Freedesktop runtime repository being configured on the target device.
+1. **Interactive desktop verification:** Windows 11 (`amd64`/`arm64`), macOS, FreeBSD, `linux/arm64`, `linux/riscv64`, standalone non-Wayland X11, and pure ALSA without PulseAudio/PipeWire have not yet been verified on interactive hardware desktops. Note also that `riscv64` Flatpak bundles depend on a `riscv64` Freedesktop runtime repository being configured on the target device.
 2. **Wayland occlusion throttling:** GNOME Shell Mutter withholds `wl_surface.frame` callbacks when windows are occluded; `signalClose` uses `w.Invalidate()` plus a `300ms` child exit fallback so `--hide` completes cleanly instead of hitting the daemon's `SIGKILL` timeout.
 3. **Windows `-H windowsgui` CLI stdio:** Building with `-H windowsgui` hides console popups for tray/autostart launches, meaning interactive console flags (`--status`, `--help`, `--version`) require stdout redirection or a console-subsystem build.
-4. **macOS `CGO_ENABLED=0` & Login Items:** Cross-compiled `darwin` binaries do not include Cocoa GUI/tray support, and macOS Login Items (`Settings.Autostart`) and code signing/notarization are not yet implemented.
+4. **macOS signing & notarization:** CI defaults to ad-hoc code signing (`codesign --sign -`). Developer ID signing and notarization require supplying `APPLE_SIGN_IDENTITY` (and `notarytool` credentials).
 
 ## License
 

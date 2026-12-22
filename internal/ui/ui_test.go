@@ -194,6 +194,12 @@ func TestMatchShortcut(t *testing.T) {
 		{"ctrl+3", key.Event{Name: "3", Modifiers: key.ModCtrl, State: key.Press}, false, Action{Kind: ActionSwitchTab, Tab: TabAlarms}},
 		{"ctrl+4", key.Event{Name: "4", Modifiers: key.ModCtrl, State: key.Press}, false, Action{Kind: ActionSwitchTab, Tab: TabWorld}},
 		{"cmd+2 macos", key.Event{Name: "2", Modifiers: key.ModCommand, State: key.Press}, false, Action{Kind: ActionSwitchTab, Tab: TabStopwatch}},
+		{"cmd+w macos close", key.Event{Name: "W", Modifiers: key.ModCommand, State: key.Press}, false, Action{Kind: ActionCloseWindow}},
+		{"cmd+w while typing", key.Event{Name: "W", Modifiers: key.ModCommand, State: key.Press}, true, Action{Kind: ActionCloseWindow}},
+		{"ctrl+w close", key.Event{Name: "W", Modifiers: key.ModCtrl, State: key.Press}, false, Action{Kind: ActionCloseWindow}},
+		{"cmd+q macos close", key.Event{Name: "Q", Modifiers: key.ModCommand, State: key.Press}, false, Action{Kind: ActionCloseWindow}},
+		{"cmd+shift+q macos quit", key.Event{Name: "Q", Modifiers: key.ModCommand | key.ModShift, State: key.Press}, false, Action{Kind: ActionQuitApp}},
+		{"cmd+shift+w ignored", key.Event{Name: "W", Modifiers: key.ModCommand | key.ModShift, State: key.Press}, false, Action{}},
 		{"ctrl+n", key.Event{Name: "N", Modifiers: key.ModCtrl, State: key.Press}, true, Action{Kind: ActionAdd}},
 		{"ctrl+comma", key.Event{Name: ",", Modifiers: key.ModCtrl, State: key.Press}, true, Action{Kind: ActionOpenSettings}},
 		{"f1", key.Event{Name: key.NameF1, State: key.Press}, true, Action{Kind: ActionOpenHelp}},
@@ -220,6 +226,36 @@ func TestMatchShortcut(t *testing.T) {
 	}
 	if len(ShortcutCatalog()) < 10 {
 		t.Errorf("ShortcutCatalog too short: %d", len(ShortcutCatalog()))
+	}
+
+	darwinCatalog := ShortcutCatalogForOS("darwin")
+	foundCmdW := false
+	for _, entry := range darwinCatalog {
+		if strings.Contains(entry.Keys, "Ctrl+") {
+			t.Errorf("darwin catalog unexpectedly contains Ctrl+: %+v", entry)
+		}
+		if strings.Contains(entry.Keys, "Cmd+W") {
+			foundCmdW = true
+		}
+	}
+	if !foundCmdW {
+		t.Errorf("darwin catalog missing Cmd+W: %+v", darwinCatalog)
+	}
+
+	for _, goos := range []string{"linux", "freebsd"} {
+		cat := ShortcutCatalogForOS(goos)
+		foundCtrl := false
+		for _, entry := range cat {
+			if strings.Contains(entry.Keys, "Cmd+") {
+				t.Errorf("%s catalog unexpectedly contains Cmd+: %+v", goos, entry)
+			}
+			if strings.Contains(entry.Keys, "Ctrl+Q") {
+				foundCtrl = true
+			}
+		}
+		if !foundCtrl {
+			t.Errorf("%s catalog missing Ctrl+Q: %+v", goos, cat)
+		}
 	}
 }
 

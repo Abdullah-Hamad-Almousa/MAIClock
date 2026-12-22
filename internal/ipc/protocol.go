@@ -4,7 +4,7 @@
 // Wire messages are single-line newline-delimited JSON objects bounded by
 // MaxMessageSize. Every connection must present the per-session 256-bit
 // bearer token stored in <dir>/daemon.json (owner-only permissions) and, on
-// Linux and macOS Unix sockets, pass kernel peer-credential checks.
+// Linux, FreeBSD, and macOS Unix sockets, pass kernel peer-credential checks.
 package ipc
 
 import (

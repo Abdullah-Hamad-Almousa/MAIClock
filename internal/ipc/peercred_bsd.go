@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin || freebsd
 
 package ipc
 
@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// xucredVersion matches XUCRED_VERSION (0) in macOS <sys/ucred.h>.
+// xucredVersion matches XUCRED_VERSION (0) in macOS and FreeBSD <sys/ucred.h>.
 const xucredVersion = 0
 
 func verifyPeerCreds(conn net.Conn) error {

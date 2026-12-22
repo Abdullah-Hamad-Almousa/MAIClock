@@ -800,7 +800,7 @@ func (s *Shell) layoutSettingsOverlay(gtx layout.Context, pal Palette, met Metri
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				note := strings.TrimSpace(snap.Capabilities.AutostartNote)
 				if note == "" {
-					note = "Login autostart status is reported by the active MAIClock daemon (supported on Linux XDG sessions and Windows HKCU Run; unsupported on macOS before Phase 11 packaging)."
+					note = "Login autostart status is reported by the active MAIClock daemon (supported on Linux and FreeBSD XDG sessions, Windows HKCU Run, and macOS LaunchAgents)."
 				}
 				return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 4, note)
 			}),
@@ -811,7 +811,7 @@ func (s *Shell) layoutSettingsOverlay(gtx layout.Context, pal Palette, met Metri
 }
 
 func (s *Shell) layoutShortcutsOverlay(gtx layout.Context, pal Palette, met Metrics) layout.Dimensions {
-	entries := shortcutCatalog
+	entries := ShortcutCatalog()
 	return s.overlayList.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 		kids := make([]layout.FlexChild, 0, len(entries)+2)
 		for _, e := range entries {
@@ -852,7 +852,7 @@ func helpSections() []infoSection {
 		{
 			heading: "Daemon & Window Lifecycle",
 			body: "MAIClock keeps a lightweight scheduler daemon running in the background so timers, alarms, desktop notifications, and alert sounds continue when this window is closed.\n" +
-				"Closing the window (Esc, Ctrl+Q, or window close) exits the Gio child process so GPU/window memory returns to baseline. Reopen anytime from the tray icon or `maiclock --show`. Use Ctrl+Shift+Q or Tray -> Quit to stop the daemon cleanly.",
+				"Closing the window (Esc, Ctrl+Q/W, Cmd+Q/W on macOS, or window close) exits the Gio child process so GPU/window memory returns to baseline. Reopen anytime from the tray icon or `maiclock --show`. Use Ctrl+Shift+Q (Cmd+Shift+Q on macOS) or Tray -> Quit to stop the daemon cleanly.",
 		},
 		{
 			heading: "Tabs & Configurable Limits",
@@ -869,9 +869,10 @@ func helpSections() []infoSection {
 		},
 		{
 			heading: "Platform Support & Limitations",
-			body: "• Linux: Verified on Ubuntu/Zorin amd64 (GNOME Wayland + XWayland, PipeWire-PulseAudio). GNOME Shell requires an AppIndicator extension for system tray icons; pure ALSA without PulseAudio/PipeWire and linux/arm64 are untested.\n" +
-				"• Windows 11: Cross-compiles cleanly (`CGO_ENABLED=0`), including HKCU Run autostart and WinRT toast wrappers, but is untested on live Windows hardware.\n" +
-				"• macOS: Cross-compiles (`CGO_ENABLED=0` headless stubs); live macOS UI/Cocoa tray and notification attribution require CGo and the packaging/macos .app bundle. macOS login autostart is unsupported in this build.",
+			body: "• Linux: Native Gio UI (Wayland/X11), D-Bus SNI tray, desktop notifications, and XDG autostart. GNOME Shell requires an AppIndicator extension for system tray icons.\n" +
+				"• FreeBSD: Native Gio UI (Wayland/X11), D-Bus SNI tray, desktop notifications, and XDG autostart. PulseAudio, PipeWire, or ALSA-OSS plugin is recommended for alert audio.\n" +
+				"• macOS: Native Gio UI (AppKit/Metal), Cocoa status-bar tray, desktop notifications, and per-user LaunchAgent autostart (~/Library/LaunchAgents/io.maiclock.app.plist).\n" +
+				"• Windows: Native Gio UI, system tray, toast notifications, and HKCU Run autostart (`CGO_ENABLED=0`).",
 		},
 	}
 }
@@ -896,7 +897,7 @@ func (s *Shell) layoutAboutOverlay(gtx layout.Context, pal Palette, met Metrics)
 		},
 		{
 			heading: "Platform Verification Status",
-			body:    "Verified at runtime on Linux amd64 (Wayland & XWayland). Windows 11, macOS, linux/arm64, standalone native X11, and PulseAudio-less ALSA remain untested; macOS login autostart and code-signed installers are not included.",
+			body:    "Supports Linux (amd64/arm64/riscv64), FreeBSD (amd64/arm64), macOS (arm64/amd64), and Windows (amd64/arm64). Linux amd64 Wayland/XWayland is verified interactively; native builds and smoke tests run per platform in CI.",
 		},
 	}
 	return s.layoutInfoSections(gtx, pal, met, sections)

@@ -1,0 +1,585 @@
+name: Build Packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Semver version without leading 'v' (e.g. 0.2.0 or 0.2.0-rc.1)"
+        required: true
+        type: string
+      commit:
+        description: "Full git commit SHA to inject via -ldflags"
+        required: false
+        type: string
+        default: ""
+      build_date:
+        description: "UTC RFC3339 build timestamp to inject via -ldflags"
+        required: false
+        type: string
+        default: ""
+      upload_retention_days:
+        description: "Artifact retention period in days"
+        required: false
+        type: number
+        default: 7
+      include_freebsd_arm64:
+        description: "Whether to build FreeBSD arm64 via QEMU-emulated VM"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semver version without leading 'v' (leave blank for 0.0.0-dev.<short-sha>)"
+        required: false
+        type: string
+        default: ""
+      upload_retention_days:
+        description: "Artifact retention period in days"
+        required: false
+        type: number
+        default: 7
+      include_freebsd_arm64:
+        description: "Whether to build FreeBSD arm64 via QEMU-emulated VM"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.4"
+  NFPM_VERSION: "2.49.2"
+  NFPM_AMD64_SHA256: "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15"
+  NFPM_ARM64_SHA256: "c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde"
+  WINRES_VERSION: "v0.3.3"
+  APPIMAGE_RUNTIME_TAG: "20251108"
+  APPIMAGE_RUNTIME_X86_64_SHA256: "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+  APPIMAGE_RUNTIME_AARCH64_SHA256: "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+  URUNTIME_TAG: "v0.8.5"
+  URUNTIME_RISCV64_SHA256: "b00242eb7bc4d25ed602baefa87594507c92e5e7f5d9d3897d8985fa0a09a5da"
+  FREEBSD_RELEASE: "14.2"
+  FREEBSD_GO_AMD64_SHA256: "063e079bf195da4bc2a1f424be26f20a57d64e0b7cc951cab943e6341a4ec0d3"
+  FREEBSD_GO_ARM64_SHA256: "73a3ee5f5e17a67d3ae7ccd8d06c6d4e7d59cfd1bed86427bf2d42c0bd3a6701"
+
+jobs:
+  metadata:
+    name: Resolve build metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      numeric_version: ${{ steps.meta.outputs.numeric_version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+    steps:
+      - id: meta
+        env:
+          IN_VERSION: ${{ inputs.version }}
+          IN_COMMIT: ${{ inputs.commit }}
+          IN_BUILD_DATE: ${{ inputs.build_date }}
+        run: |
+          set -euo pipefail
+          VER="${IN_VERSION#v}"
+          if [ -z "$VER" ]; then
+            VER="0.0.0-dev.${GITHUB_SHA::7}"
+          fi
+          COMMIT="${IN_COMMIT:-$GITHUB_SHA}"
+          BUILD_DATE="${IN_BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+          if [[ "$VER" =~ ^([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+            NUM_VER="${BASH_REMATCH[1]}.0"
+          else
+            NUM_VER="0.0.0.0"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "numeric_version=${NUM_VER}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+
+  linux-native:
+    name: Build Linux (${{ matrix.goarch }})
+    needs: [metadata]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            goarch: amd64
+            app_arch: x86_64
+            nfpm_arch: amd64
+            nfpm_archive_arch: x86_64
+            nfpm_sha256: "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15"
+            runtime_sha256: "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+            app_arch: aarch64
+            nfpm_arch: arm64
+            nfpm_archive_arch: arm64
+            nfpm_sha256: "c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde"
+            runtime_sha256: "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb1-dev \
+            libxcb-xkb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcursor-dev \
+            libxfixes-dev \
+            libxrender-dev \
+            libegl-dev \
+            libgles-dev \
+            libglvnd-dev \
+            libvulkan-dev \
+            libffi-dev \
+            squashfs-tools \
+            flatpak
+
+      - name: Install pinned nfpm and AppImage runtime
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tools"
+
+          NFPM_TAR="$RUNNER_TEMP/nfpm.tar.gz"
+          curl -fsSL --retry 3 \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm_archive_arch }}.tar.gz" \
+            -o "$NFPM_TAR"
+          echo "${{ matrix.nfpm_sha256 }}  ${NFPM_TAR}" | sha256sum -c -
+          tar -xzf "$NFPM_TAR" -C "$RUNNER_TEMP/tools" nfpm
+          chmod 0755 "$RUNNER_TEMP/tools/nfpm"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+          RUNTIME_BIN="$RUNNER_TEMP/tools/runtime-${{ matrix.app_arch }}"
+          curl -fsSL --retry 3 \
+            "https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_TAG}/runtime-${{ matrix.app_arch }}" \
+            -o "$RUNTIME_BIN"
+          echo "${{ matrix.runtime_sha256 }}  ${RUNTIME_BIN}" | sha256sum -c -
+          chmod 0755 "$RUNTIME_BIN"
+
+      - name: Build binary and packages
+        env:
+          CGO_ENABLED: "1"
+          VERSION: ${{ needs.metadata.outputs.version }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage
+          BIN_PATH="stage/maiclock"
+          go build -trimpath \
+            -ldflags "-s -w -X maiclock/internal/app.version=${VERSION} -X maiclock/internal/app.commit=${COMMIT} -X maiclock/internal/app.buildDate=${BUILD_DATE}" \
+            -o "$BIN_PATH" ./cmd/app
+          export BIN_PATH="$PWD/$BIN_PATH"
+
+          # Tarball
+          TAR_NAME="maiclock-${VERSION}-linux-${{ matrix.goarch }}"
+          TAR_DIR="stage/${TAR_NAME}"
+          mkdir -p "$TAR_DIR"
+          install -m 755 "$BIN_PATH" "$TAR_DIR/maiclock"
+          install -m 755 packaging/linux/install.sh "$TAR_DIR/install.sh"
+          install -m 644 packaging/linux/maiclock.desktop "$TAR_DIR/maiclock.desktop"
+          install -m 644 packaging/linux/maiclock.svg "$TAR_DIR/maiclock.svg"
+          install -m 644 packaging/macos/maiclock.png "$TAR_DIR/maiclock-512.png"
+          install -m 644 assets/icons/tray.png "$TAR_DIR/maiclock-32.png"
+          install -m 644 packaging/linux/io.maiclock.app.metainfo.xml "$TAR_DIR/io.maiclock.app.metainfo.xml"
+          install -m 644 LICENSE "$TAR_DIR/LICENSE"
+          install -m 644 README.md "$TAR_DIR/README.md"
+          tar -C stage -czf "dist/${TAR_NAME}.tar.gz" "$TAR_NAME"
+
+          # deb, rpm, Arch .pkg.tar.zst via nfpm
+          nfpm package --config packaging/linux/nfpm.yaml --packager deb \
+            --target "dist/maiclock-${VERSION}-linux-${{ matrix.goarch }}.deb"
+          nfpm package --config packaging/linux/nfpm.yaml --packager rpm \
+            --target "dist/maiclock-${VERSION}-linux-${{ matrix.goarch }}.rpm"
+          nfpm package --config packaging/linux/nfpm.yaml --packager archlinux \
+            --target "dist/maiclock-${VERSION}-linux-${{ matrix.goarch }}.pkg.tar.zst"
+
+          # AppImage
+          ./packaging/linux/appimage/build-appimage.sh \
+            --bin "$BIN_PATH" \
+            --arch "${{ matrix.app_arch }}" \
+            --version "$VERSION" \
+            --runtime "$RUNNER_TEMP/tools/runtime-${{ matrix.app_arch }}" \
+            --out "dist/MAIClock-${VERSION}-linux-${{ matrix.app_arch }}.AppImage"
+
+          # Flatpak bundle
+          ./packaging/linux/flatpak/build-flatpak.sh \
+            --bin "$BIN_PATH" \
+            --arch "${{ matrix.app_arch }}" \
+            --version "$VERSION" \
+            --out "dist/io.maiclock.app-${VERSION}-${{ matrix.app_arch }}.flatpak"
+
+          ls -lh dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maiclock-linux-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.upload_retention_days }}
+
+  linux-riscv64:
+    name: Build Linux (riscv64)
+    needs: [metadata]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Configure GPG-verified Ubuntu Noble riscv64 multiarch apt
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture riscv64
+          # Restrict existing ubuntu.sources to amd64 so apt doesn't hit archive.ubuntu.com for riscv64.
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources || \
+              sudo sed -i '/^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          sudo tee /etc/apt/sources.list.d/ubuntu-riscv64.sources >/dev/null <<'EOF'
+          Types: deb
+          URIs: https://ports.ubuntu.com/ubuntu-ports
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Architectures: riscv64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-riscv64-linux-gnu \
+            g++-riscv64-linux-gnu \
+            pkg-config \
+            squashfs-tools \
+            libwayland-dev:riscv64 \
+            libx11-dev:riscv64 \
+            libx11-xcb-dev:riscv64 \
+            libxcb1-dev:riscv64 \
+            libxcb-xkb-dev:riscv64 \
+            libxkbcommon-dev:riscv64 \
+            libxkbcommon-x11-dev:riscv64 \
+            libxcursor-dev:riscv64 \
+            libxfixes-dev:riscv64 \
+            libxrender-dev:riscv64 \
+            libegl-dev:riscv64 \
+            libgles-dev:riscv64 \
+            libglvnd-dev:riscv64 \
+            libvulkan-dev:riscv64 \
+            libffi-dev:riscv64
+
+      - name: Install pinned nfpm and uruntime (riscv64)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tools"
+
+          NFPM_TAR="$RUNNER_TEMP/nfpm.tar.gz"
+          curl -fsSL --retry 3 \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" \
+            -o "$NFPM_TAR"
+          echo "${NFPM_AMD64_SHA256}  ${NFPM_TAR}" | sha256sum -c -
+          tar -xzf "$NFPM_TAR" -C "$RUNNER_TEMP/tools" nfpm
+          chmod 0755 "$RUNNER_TEMP/tools/nfpm"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+          RUNTIME_BIN="$RUNNER_TEMP/tools/runtime-riscv64"
+          curl -fsSL --retry 3 \
+            "https://github.com/VHSgunzo/uruntime/releases/download/${URUNTIME_TAG}/uruntime-appimage-squashfs-lite-riscv64" \
+            -o "$RUNTIME_BIN"
+          echo "${URUNTIME_RISCV64_SHA256}  ${RUNTIME_BIN}" | sha256sum -c -
+          chmod 0755 "$RUNTIME_BIN"
+
+      - name: Cross-build riscv64 CGO binary and packages
+        env:
+          CGO_ENABLED: "1"
+          GOOS: linux
+          GOARCH: riscv64
+          CC: riscv64-linux-gnu-gcc
+          CXX: riscv64-linux-gnu-g++
+          PKG_CONFIG_LIBDIR: /usr/lib/riscv64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          PKG_CONFIG_PATH: ""
+          VERSION: ${{ needs.metadata.outputs.version }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
+          NFPM_ARCH: riscv64
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage
+          BIN_PATH="stage/maiclock"
+          go build -trimpath \
+            -ldflags "-s -w -X maiclock/internal/app.version=${VERSION} -X maiclock/internal/app.commit=${COMMIT} -X maiclock/internal/app.buildDate=${BUILD_DATE}" \
+            -o "$BIN_PATH" ./cmd/app
+          file "$BIN_PATH"
+          export BIN_PATH="$PWD/$BIN_PATH"
+
+          # Tarball
+          TAR_NAME="maiclock-${VERSION}-linux-riscv64"
+          TAR_DIR="stage/${TAR_NAME}"
+          mkdir -p "$TAR_DIR"
+          install -m 755 "$BIN_PATH" "$TAR_DIR/maiclock"
+          install -m 755 packaging/linux/install.sh "$TAR_DIR/install.sh"
+          install -m 644 packaging/linux/maiclock.desktop "$TAR_DIR/maiclock.desktop"
+          install -m 644 packaging/linux/maiclock.svg "$TAR_DIR/maiclock.svg"
+          install -m 644 packaging/macos/maiclock.png "$TAR_DIR/maiclock-512.png"
+          install -m 644 assets/icons/tray.png "$TAR_DIR/maiclock-32.png"
+          install -m 644 packaging/linux/io.maiclock.app.metainfo.xml "$TAR_DIR/io.maiclock.app.metainfo.xml"
+          install -m 644 LICENSE "$TAR_DIR/LICENSE"
+          install -m 644 README.md "$TAR_DIR/README.md"
+          tar -C stage -czf "dist/${TAR_NAME}.tar.gz" "$TAR_NAME"
+
+          # deb, rpm, Arch .pkg.tar.zst via nfpm
+          nfpm package --config packaging/linux/nfpm.yaml --packager deb \
+            --target "dist/maiclock-${VERSION}-linux-riscv64.deb"
+          nfpm package --config packaging/linux/nfpm.yaml --packager rpm \
+            --target "dist/maiclock-${VERSION}-linux-riscv64.rpm"
+          nfpm package --config packaging/linux/nfpm.yaml --packager archlinux \
+            --target "dist/maiclock-${VERSION}-linux-riscv64.pkg.tar.zst"
+
+          # AppImage via pinned uruntime v0.8.5
+          ./packaging/linux/appimage/build-appimage.sh \
+            --bin "$BIN_PATH" \
+            --arch riscv64 \
+            --version "$VERSION" \
+            --runtime "$RUNNER_TEMP/tools/runtime-riscv64" \
+            --out "dist/MAIClock-${VERSION}-linux-riscv64.AppImage"
+
+          ls -lh dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maiclock-linux-riscv64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.upload_retention_days }}
+
+  windows:
+    name: Build Windows (amd64 & arm64)
+    needs: [metadata]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install pinned go-winres and verify makensis
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go install "github.com/tc-hib/go-winres@${env:WINRES_VERSION}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $gopathBin = (& go env GOPATH).Trim() + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $gopathBin
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files (x86)\NSIS"
+          }
+
+      - name: Build Windows zip and NSIS installer for amd64 and arm64
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+          NUM_VERSION: ${{ needs.metadata.outputs.numeric_version }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repoRoot = (Get-Location).Path
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+
+          foreach ($arch in @("amd64", "arm64")) {
+            $stageDir = Join-Path $repoRoot "stage\windows-$arch"
+            New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+            & pwsh -NoProfile -File packaging\windows\build.ps1 `
+              -Version $env:VERSION `
+              -Commit $env:COMMIT `
+              -BuildDate $env:BUILD_DATE `
+              -Arch $arch `
+              -OutDir $stageDir `
+              -EmbedResources
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $exePath = Join-Path $stageDir "maiclock.exe"
+            Copy-Item -Path "LICENSE" -Destination $stageDir
+            Copy-Item -Path "README.md" -Destination $stageDir
+            Copy-Item -Path "packaging\windows\README.md" -Destination (Join-Path $stageDir "WINDOWS_README.md")
+
+            $zipPath = Join-Path $repoRoot "dist\maiclock-$($env:VERSION)-windows-$arch.zip"
+            Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -Force
+
+            $setupPath = Join-Path $repoRoot "dist\MAIClock-$($env:VERSION)-windows-$arch-setup.exe"
+            & makensis `
+              "/DAPP_VERSION=$($env:VERSION)" `
+              "/DAPP_VI_VERSION=$($env:NUM_VERSION)" `
+              "/DAPP_ARCH=$arch" `
+              "/DEXE_PATH=$exePath" `
+              "/DOUT_FILE=$setupPath" `
+              "/DREPO_ROOT=$repoRoot" `
+              packaging\windows\installer.nsi
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maiclock-windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.upload_retention_days }}
+
+  macos:
+    name: Build macOS (${{ matrix.goarch }})
+    needs: [metadata]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            goarch: arm64
+          - os: macos-15-intel
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build and verify MAIClock.app, .dmg, and .zip
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
+        run: |
+          set -euo pipefail
+          ./packaging/macos/build-app.sh \
+            --version "$VERSION" \
+            --commit "$COMMIT" \
+            --build-date "$BUILD_DATE" \
+            --arch "${{ matrix.goarch }}" \
+            --out dist \
+            --dmg \
+            --zip
+          codesign --verify --deep --strict --verbose=2 dist/MAIClock.app
+          ls -lh dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maiclock-macos-${{ matrix.goarch }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.upload_retention_days }}
+
+  freebsd:
+    name: Build FreeBSD (${{ matrix.goarch }})
+    needs: [metadata]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            vm_arch: x86_64
+            go_sha256: "063e079bf195da4bc2a1f424be26f20a57d64e0b7cc951cab943e6341a4ec0d3"
+          - goarch: arm64
+            vm_arch: aarch64
+            go_sha256: "73a3ee5f5e17a67d3ae7ccd8d06c6d4e7d59cfd1bed86427bf2d42c0bd3a6701"
+    if: matrix.goarch == 'amd64' || inputs.include_freebsd_arm64
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build FreeBSD .tar.gz and native .pkg
+        uses: vmactions/freebsd-vm@v1
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
+          TARGET_GOARCH: ${{ matrix.goarch }}
+          TARGET_GO_SHA256: ${{ matrix.go_sha256 }}
+        with:
+          release: ${{ env.FREEBSD_RELEASE }}
+          arch: ${{ matrix.vm_arch }}
+          copyback: true
+          envs: "VERSION COMMIT BUILD_DATE GO_VERSION TARGET_GOARCH TARGET_GO_SHA256"
+          prepare: |
+            pkg install -y \
+              wayland libX11 libXcursor libXfixes libxkbcommon mesa-libs vulkan-headers pkgconf
+            GO_TAR="go${GO_VERSION}.freebsd-${TARGET_GOARCH}.tar.gz"
+            fetch -o "/tmp/${GO_TAR}" "https://go.dev/dl/${GO_TAR}"
+            ACTUAL_SHA="$(sha256 -q "/tmp/${GO_TAR}")"
+            if [ "${ACTUAL_SHA}" != "${TARGET_GO_SHA256}" ]; then
+              echo "error: SHA256 mismatch for ${GO_TAR}: got ${ACTUAL_SHA}" >&2
+              exit 1
+            fi
+            rm -rf /usr/local/go
+            tar -C /usr/local -xzf "/tmp/${GO_TAR}"
+            rm -f "/tmp/${GO_TAR}"
+          run: |
+            set -eu
+            export PATH="/usr/local/go/bin:$PATH"
+            export CGO_ENABLED=1
+            go version
+
+            mkdir -p dist /tmp/maiclock-stage
+            BIN_PATH="/tmp/maiclock-stage/maiclock"
+            go build -trimpath \
+              -ldflags "-s -w -X maiclock/internal/app.version=${VERSION} -X maiclock/internal/app.commit=${COMMIT} -X maiclock/internal/app.buildDate=${BUILD_DATE}" \
+              -o "$BIN_PATH" ./cmd/app
+
+            ./packaging/freebsd/build-pkg.sh \
+              --version "$VERSION" \
+              --bin "$BIN_PATH" \
+              --out dist \
+              --arch "$TARGET_GOARCH" \
+              --tarball
+
+            # Include arch in .pkg filename so amd64 and arm64 never collide in flat release assets.
+            PKG_COUNT=0
+            for f in dist/*.pkg; do
+              if [ -f "$f" ]; then
+                PKG_COUNT=$((PKG_COUNT + 1))
+                DEST="dist/maiclock-${VERSION}-freebsd-${TARGET_GOARCH}.pkg"
+                if [ "$f" != "$DEST" ]; then
+                  mv -f "$f" "$DEST"
+                fi
+              fi
+            done
+            if [ "$PKG_COUNT" -ne 1 ]; then
+              echo "error: expected exactly 1 .pkg in dist/, found $PKG_COUNT" >&2
+              exit 1
+            fi
+
+            rm -rf /tmp/maiclock-stage
+            ls -lh dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maiclock-freebsd-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.upload_retention_days }}

@@ -27,13 +27,40 @@ const (
 	ExeName = "maiclock"
 )
 
-// version is overridden at link time:
+// Build metadata overridden at link time:
 //
-//	-ldflags "-X maiclock/internal/app.version=1.2.3"
-var version = "dev"
+//	-ldflags "-X maiclock/internal/app.version=1.2.3 -X maiclock/internal/app.commit=abc1234 -X maiclock/internal/app.buildDate=2026-01-01T00:00:00Z"
+var (
+	version   = "dev"
+	commit    = ""
+	buildDate = ""
+)
 
 // Version reports the build version.
 func Version() string { return version }
+
+// Commit reports the git commit injected at link time, if any.
+func Commit() string { return commit }
+
+// BuildDate reports the build timestamp injected at link time, if any.
+func BuildDate() string { return buildDate }
+
+// FullVersion returns version alone when no commit/build metadata is injected,
+// and appends commit and/or build date when present.
+func FullVersion() string {
+	c := strings.TrimSpace(commit)
+	d := strings.TrimSpace(buildDate)
+	switch {
+	case c != "" && d != "":
+		return fmt.Sprintf("%s (%s, %s)", version, c, d)
+	case c != "":
+		return fmt.Sprintf("%s (%s)", version, c)
+	case d != "":
+		return fmt.Sprintf("%s (%s)", version, d)
+	default:
+		return version
+	}
+}
 
 // Run parses args (excluding the program name) and returns a process exit code.
 // It handles SIGINT/SIGTERM for graceful shutdown in daemon and GUI modes.
@@ -83,7 +110,7 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 
 	if *showVersion {
-		fmt.Fprintf(stdout, "%s %s\n", Name, version)
+		fmt.Fprintf(stdout, "%s %s\n", Name, FullVersion())
 		return 0
 	}
 
@@ -111,7 +138,7 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if *guiMode {
 		if err := ui.Run(ctx, ui.ClientConfig{
 			ConfigDir:  dir,
-			Version:    version,
+			Version:    FullVersion(),
 			OpenWindow: true,
 		}); err != nil {
 			fmt.Fprintf(stderr, "%s: gui: %v\n", ExeName, err)

@@ -1,4 +1,4 @@
-//go:build windows || ((linux || darwin) && cgo && !nogioapp)
+//go:build windows || ((linux || freebsd || darwin) && cgo && !nogioapp)
 
 package ui
 
@@ -82,10 +82,10 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 		close(cfg.Ready)
 	}
 
-	// On Linux when Wayland is disabled/absent and X11 DISPLAY is set, override
-	// inherited EGL_PLATFORM=wayland (or unset) so Mesa uses the X11 platform
-	// instead of dereferencing the X11 Display* pointer as a wl_display*.
-	if runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("DISPLAY") != "" {
+	// On Linux and FreeBSD when Wayland is disabled/absent and X11 DISPLAY is set,
+	// override inherited EGL_PLATFORM=wayland (or unset) so Mesa uses the X11
+	// platform instead of dereferencing the X11 Display* pointer as a wl_display*.
+	if (runtime.GOOS == "linux" || runtime.GOOS == "freebsd") && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("DISPLAY") != "" {
 		if eglPlat := os.Getenv("EGL_PLATFORM"); eglPlat == "" || eglPlat == "wayland" {
 			_ = os.Setenv("EGL_PLATFORM", "x11")
 		}

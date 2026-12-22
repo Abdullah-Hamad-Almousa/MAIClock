@@ -1,6 +1,7 @@
 package autostart
 
 import (
+	"encoding/xml"
 	"errors"
 	"strings"
 	"testing"
@@ -50,5 +51,44 @@ func TestFormatCommandsAndValidation(t *testing.T) {
 	winCmd := FormatWindowsRunCommand(`C:\Program Files\MAIClock\maiclock.exe`, "")
 	if winCmd != `"C:\Program Files\MAIClock\maiclock.exe" --daemon` {
 		t.Fatalf("FormatWindowsRunCommand = %q", winCmd)
+	}
+}
+
+func TestFormatLaunchAgentPlist(t *testing.T) {
+	t.Parallel()
+
+	args := []string{
+		`/Applications/MAI & <Clock>.app/Contents/MacOS/maiclock`,
+		"--daemon",
+		"--config-dir",
+		`/Users/test's "home"/Library/Application Support/maiclock`,
+	}
+	plist := FormatLaunchAgentPlist(LaunchAgentLabel, args)
+
+	for _, needle := range []string{
+		"<key>Label</key>",
+		"<string>" + LaunchAgentLabel + "</string>",
+		"<key>ProgramArguments</key>",
+		"<key>RunAtLoad</key>\n\t<true/>",
+		"<key>KeepAlive</key>\n\t<false/>",
+		"<key>ProcessType</key>\n\t<string>Interactive</string>",
+		"<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>",
+		"MAI &amp; &lt;Clock&gt;.app",
+		"&#39;s &#34;home&#34;",
+	} {
+		if !strings.Contains(plist, needle) {
+			t.Errorf("plist missing %q:\n%s", needle, plist)
+		}
+	}
+
+	// Ensure the generated document is well-formed XML.
+	dec := xml.NewDecoder(strings.NewReader(plist))
+	for {
+		if _, err := dec.Token(); err != nil {
+			if err.Error() == "EOF" {
+				break
+			}
+			t.Fatalf("plist is not valid XML: %v\n%s", err, plist)
+		}
 	}
 }

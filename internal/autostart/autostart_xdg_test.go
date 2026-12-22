@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || freebsd
 
 package autostart
 
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,9 @@ func TestLinuxAutostartLifecycle(t *testing.T) {
 }
 
 func TestLinuxAutostartAppImageEnv(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("APPIMAGE env handling is Linux-specific")
+	}
 	dir := filepath.Join(t.TempDir(), "autostart")
 	mgr := NewLinuxManager(dir, "")
 
@@ -108,6 +112,9 @@ func TestLinuxAutostartAppImageEnv(t *testing.T) {
 }
 
 func TestLinuxDefaultManagerFlatpakUnsupported(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Flatpak detection is Linux-specific")
+	}
 	tmpInfo := filepath.Join(t.TempDir(), ".flatpak-info")
 	if err := os.WriteFile(tmpInfo, []byte("[Application]\nname=io.maiclock.app\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile error = %v", err)

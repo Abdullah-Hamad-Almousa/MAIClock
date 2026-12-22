@@ -3,3 +3,11 @@
 /.cache/
 *.test
 *.out
+cmd/app/*.syso
+*.AppImage
+*.flatpak
+*.deb
+*.rpm
+*.pkg.tar.zst
+*.dmg
+*.pkg

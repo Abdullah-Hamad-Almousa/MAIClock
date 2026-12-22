@@ -1,4 +1,4 @@
-//go:build linux || windows || (darwin && cgo)
+//go:build linux || freebsd || windows || (darwin && cgo)
 
 package tray
 
@@ -66,9 +66,9 @@ func (b *systrayBackend) SetTooltip(tooltip string) {
 
 func (b *systrayBackend) SetOnTapped(fn func()) {
 	// On Windows, left-clicking the notification icon opens the window while
-	// right-clicking opens the menu. On Linux StatusNotifierItem, setting
-	// SetOnTapped flips ItemIsMenu=false and breaks menu opening on panels that
-	// only trigger Activate on click; on macOS, keeping default click->menu
+	// right-clicking opens the menu. On Linux and FreeBSD StatusNotifierItem,
+	// setting SetOnTapped flips ItemIsMenu=false and breaks menu opening on panels
+	// that only trigger Activate on click; on macOS, keeping default click->menu
 	// matches standard status bar menu ergonomics.
 	if runtime.GOOS == "windows" {
 		systray.SetOnTapped(fn)

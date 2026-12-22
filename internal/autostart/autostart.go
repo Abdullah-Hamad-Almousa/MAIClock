@@ -2,17 +2,18 @@
 // MAIClock background daemon across desktop platforms where supported.
 //
 // Platform behavior:
-//   - Linux: manages a Freedesktop XDG desktop entry at
+//   - Linux & FreeBSD: manages a Freedesktop XDG desktop entry at
 //     $XDG_CONFIG_HOME/autostart/maiclock.desktop (verified in tests; requires
 //     an XDG-compliant desktop session at login).
 //   - Windows: manages HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MAIClock
-//     via golang.org/x/sys/windows/registry (cross-compiles with CGO_ENABLED=0;
-//     not verified on live Windows hardware from this Linux host).
-//   - macOS and other targets: reports Supported=false with ErrUnsupported
-//     until Phase 11 .app bundle / Login Items packaging is implemented.
+//     via golang.org/x/sys/windows/registry.
+//   - macOS: manages a per-user LaunchAgent plist at
+//     ~/Library/LaunchAgents/io.maiclock.app.plist.
+//   - Other targets: reports Supported=false with ErrUnsupported.
 package autostart
 
 import (
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -149,4 +150,79 @@ func FormatWindowsRunCommand(exePath, configDir string) string {
 		cmd += fmt.Sprintf(` --config-dir "%s"`, strings.ReplaceAll(filepath.Clean(configDir), `"`, `\"`))
 	}
 	return cmd
+}
+
+// LaunchAgentLabel is the macOS LaunchAgent label matching Info.plist CFBundleIdentifier.
+const LaunchAgentLabel = "io.maiclock.app"
+
+// LaunchAgentFileName is the macOS LaunchAgent plist filename managed by MAIClock.
+const LaunchAgentFileName = LaunchAgentLabel + ".plist"
+
+// FormatLaunchAgentPlist renders a per-user macOS LaunchAgent property list
+// with proper XML escaping via encoding/xml.
+func FormatLaunchAgentPlist(label string, args []string) string {
+	var b strings.Builder
+	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+	b.WriteString("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
+	b.WriteString("<plist version=\"1.0\">\n")
+	b.WriteString("<dict>\n")
+	b.WriteString("\t<key>Label</key>\n")
+	b.WriteString("\t<string>")
+	_ = xml.EscapeText(&b, []byte(label))
+	b.WriteString("</string>\n")
+	b.WriteString("\t<key>ProgramArguments</key>\n")
+	b.WriteString("\t<array>\n")
+	for _, arg := range args {
+		b.WriteString("\t\t<string>")
+		_ = xml.EscapeText(&b, []byte(arg))
+		b.WriteString("</string>\n")
+	}
+	b.WriteString("\t</array>\n")
+	b.WriteString("\t<key>RunAtLoad</key>\n")
+	b.WriteString("\t<true/>\n")
+	b.WriteString("\t<key>KeepAlive</key>\n")
+	b.WriteString("\t<false/>\n")
+	b.WriteString("\t<key>ProcessType</key>\n")
+	b.WriteString("\t<string>Interactive</string>\n")
+	b.WriteString("\t<key>LimitLoadToSessionType</key>\n")
+	b.WriteString("\t<string>Aqua</string>\n")
+	b.WriteString("</dict>\n")
+	b.WriteString("</plist>\n")
+	return b.String()
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, "maiclock-autostart-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }

@@ -1,0 +1,308 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.27.4"
+  FREEBSD_RELEASE: "14.2"
+  FREEBSD_GO_AMD64_SHA256: "063e079bf195da4bc2a1f424be26f20a57d64e0b7cc951cab943e6341a4ec0d3"
+
+jobs:
+  lint-and-validate:
+    name: Lint & Validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils appstream
+
+      - name: Check gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "Files needing gofmt:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: Verify Go modules
+        run: go mod verify
+
+      - name: Validate packaging scripts and metadata
+        run: make package-check
+
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            cgo: "1"
+            race: true
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            cgo: "1"
+            race: false
+          - name: windows-amd64
+            os: windows-2025
+            goos: windows
+            goarch: amd64
+            cgo: "0"
+            race: false
+          - name: macos-arm64
+            os: macos-15
+            goos: darwin
+            goarch: arm64
+            cgo: "1"
+            race: false
+          - name: macos-amd64
+            os: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            cgo: "1"
+            race: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Linux Gio dev dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb1-dev \
+            libxcb-xkb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcursor-dev \
+            libxfixes-dev \
+            libxrender-dev \
+            libegl-dev \
+            libgles-dev \
+            libglvnd-dev \
+            libvulkan-dev \
+            libffi-dev
+
+      - name: Vet
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: go vet ./...
+
+      - name: Test
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: |
+          if [ "${{ matrix.race }}" = "true" ]; then
+            go test -race ./...
+          else
+            go test ./...
+          fi
+        shell: bash
+
+      - name: Build and smoke test (Unix)
+        if: matrix.goos != 'windows'
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          VERSION="0.0.0-dev.${SHORT_SHA}"
+          go build \
+            -ldflags "-X maiclock/internal/app.version=${VERSION} -X maiclock/internal/app.commit=${GITHUB_SHA} -X maiclock/internal/app.buildDate=${BUILD_DATE}" \
+            -o maiclock ./cmd/app
+          ./maiclock --version | grep -F "$VERSION"
+
+          CFG_DIR="$(mktemp -d)"
+          trap 'rm -rf "$CFG_DIR"' EXIT
+          ./maiclock --daemon --no-tray --config-dir "$CFG_DIR" >/dev/null 2>&1 &
+          DAEMON_PID=$!
+          ok=0
+          for _ in $(seq 1 25); do
+            if ./maiclock --status --config-dir "$CFG_DIR"; then
+              ok=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "error: daemon did not become ready" >&2
+            kill "$DAEMON_PID" 2>/dev/null || true
+            exit 1
+          fi
+          ./maiclock --quit --config-dir "$CFG_DIR"
+          wait "$DAEMON_PID"
+
+      - name: Build and smoke test (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $buildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $version = "0.0.0-dev.$shortSha"
+          $ldflags = "-X maiclock/internal/app.version=$version -X maiclock/internal/app.commit=$env:GITHUB_SHA -X maiclock/internal/app.buildDate=$buildDate"
+          go build -ldflags $ldflags -o maiclock.exe ./cmd/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $verOut = & .\maiclock.exe --version
+          Write-Host "Version output: $verOut"
+          if (-not ($verOut -like "*$version*")) {
+            throw "Expected version '$version' in output '$verOut'"
+          }
+
+          $cfgDir = Join-Path ([System.IO.Path]::GetTempPath()) ("maiclock-ci-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+          try {
+            $proc = Start-Process -FilePath (Resolve-Path .\maiclock.exe).Path -ArgumentList @("--daemon", "--no-tray", "--config-dir", $cfgDir) -PassThru -NoNewWindow
+            $ok = $false
+            for ($i = 0; $i -lt 25; $i++) {
+              $statusOut = & .\maiclock.exe --status --config-dir $cfgDir 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                Write-Host "Status: $statusOut"
+                $ok = $true
+                break
+              }
+              Start-Sleep -Milliseconds 200
+            }
+            if (-not $ok) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "Windows daemon did not become ready"
+            }
+            & .\maiclock.exe --quit --config-dir $cfgDir
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not $proc.WaitForExit(5000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "Windows daemon did not exit cleanly after --quit"
+            }
+          } finally {
+            Remove-Item -Recurse -Force $cfgDir -ErrorAction SilentlyContinue
+          }
+
+  test-freebsd:
+    name: Test (freebsd-amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run FreeBSD vet, test, and smoke check
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ env.FREEBSD_RELEASE }}
+          arch: x86_64
+          copyback: false
+          envs: "GITHUB_SHA GO_VERSION FREEBSD_GO_AMD64_SHA256"
+          prepare: |
+            pkg install -y \
+              wayland libX11 libXcursor libXfixes libxkbcommon mesa-libs vulkan-headers pkgconf
+            GO_TAR="go${GO_VERSION}.freebsd-amd64.tar.gz"
+            fetch -o "/tmp/${GO_TAR}" "https://go.dev/dl/${GO_TAR}"
+            ACTUAL_SHA="$(sha256 -q "/tmp/${GO_TAR}")"
+            if [ "${ACTUAL_SHA}" != "${FREEBSD_GO_AMD64_SHA256}" ]; then
+              echo "error: SHA256 mismatch for ${GO_TAR}: got ${ACTUAL_SHA}" >&2
+              exit 1
+            fi
+            rm -rf /usr/local/go
+            tar -C /usr/local -xzf "/tmp/${GO_TAR}"
+            rm -f "/tmp/${GO_TAR}"
+          run: |
+            set -eu
+            export PATH="/usr/local/go/bin:$PATH"
+            export CGO_ENABLED=1
+            go version
+            go vet ./...
+            go test ./...
+
+            SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+            BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            VERSION="0.0.0-dev.${SHORT_SHA}"
+            go build \
+              -ldflags "-X maiclock/internal/app.version=${VERSION} -X maiclock/internal/app.commit=${GITHUB_SHA} -X maiclock/internal/app.buildDate=${BUILD_DATE}" \
+              -o /tmp/maiclock ./cmd/app
+            /tmp/maiclock --version | grep -F "$VERSION"
+
+            CFG_DIR="$(mktemp -d /tmp/maiclock-ci.XXXXXX)"
+            trap 'rm -rf "$CFG_DIR" /tmp/maiclock' EXIT
+            /tmp/maiclock --daemon --no-tray --config-dir "$CFG_DIR" >/dev/null 2>&1 &
+            DAEMON_PID=$!
+            ok=0
+            i=0
+            while [ "$i" -lt 25 ]; do
+              if /tmp/maiclock --status --config-dir "$CFG_DIR"; then
+                ok=1
+                break
+              fi
+              i=$((i + 1))
+              sleep 0.2
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "error: FreeBSD daemon did not become ready" >&2
+              kill "$DAEMON_PID" 2>/dev/null || true
+              exit 1
+            fi
+            /tmp/maiclock --quit --config-dir "$CFG_DIR"
+            wait "$DAEMON_PID"
+
+  prepare-packages:
+    name: Prepare package metadata
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [lint-and-validate, test, test-freebsd]
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+    steps:
+      - id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "version=0.0.0-dev.${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  packages:
+    name: Build packages
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [prepare-packages]
+    uses: ./.github/workflows/build-packages.yml
+    with:
+      version: ${{ needs.prepare-packages.outputs.version }}
+      commit: ${{ needs.prepare-packages.outputs.commit }}
+      build_date: ${{ needs.prepare-packages.outputs.build_date }}
+      upload_retention_days: 7
+      include_freebsd_arm64: true

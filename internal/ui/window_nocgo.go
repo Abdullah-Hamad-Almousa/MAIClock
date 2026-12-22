@@ -1,4 +1,4 @@
-//go:build (linux || darwin) && (!cgo || nogioapp)
+//go:build (linux || freebsd || darwin) && (!cgo || nogioapp)
 
 package ui
 

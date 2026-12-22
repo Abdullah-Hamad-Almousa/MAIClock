@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || freebsd
 
 package autostart
 
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -16,6 +17,9 @@ const DesktopFileName = "maiclock.desktop"
 var flatpakInfoPath = "/.flatpak-info"
 
 func isFlatpak() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
 	_, err := os.Stat(flatpakInfoPath)
 	return err == nil
 }
@@ -67,7 +71,7 @@ func (m *LinuxManager) Path() string {
 	return filepath.Join(m.autostartDir, DesktopFileName)
 }
 
-// Capability reports Linux XDG autostart support details.
+// Capability reports Linux/FreeBSD XDG autostart support details.
 func (m *LinuxManager) Capability() Capability {
 	return Capability{
 		Supported: true,
@@ -87,7 +91,7 @@ func (m *LinuxManager) Apply(enabled bool, exePath string) error {
 		return err
 	}
 
-	if strings.TrimSpace(exePath) == "" {
+	if runtime.GOOS == "linux" && strings.TrimSpace(exePath) == "" {
 		if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
 			exePath = appImage
 		}
@@ -116,40 +120,4 @@ Categories=Utility;Clock;
 		return fmt.Errorf("create autostart dir: %w", err)
 	}
 	return writeFileAtomic(target, []byte(body), 0o644)
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "maiclock-autostart-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmp)
-		}
-	}()
-
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Chmod(perm); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }

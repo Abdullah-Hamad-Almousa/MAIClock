@@ -1,0 +1,37 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+  categories:
+    - title: Platform Support
+      labels:
+        - platform
+        - linux
+        - windows
+        - macos
+        - freebsd
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Build & Packaging
+      labels:
+        - build
+        - ci
+        - packaging
+    - title: Maintenance
+      labels:
+        - chore
+        - docs
+        - refactor
+        - test
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"

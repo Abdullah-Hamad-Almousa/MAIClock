@@ -102,7 +102,10 @@ type Daemon struct {
 	windowClosing bool
 
 	audioWatchGen uint64
+	notifySem     chan struct{}
 }
+
+const maxPendingNotifications = 8
 
 // NewDaemon constructs a Daemon from cfg without performing I/O. Call Run to start it.
 func NewDaemon(cfg DaemonConfig) *Daemon {
@@ -112,6 +115,7 @@ func NewDaemon(cfg DaemonConfig) *Daemon {
 	}
 	return &Daemon{
 		configDir:       cfg.ConfigDir,
+		notifySem:       make(chan struct{}, maxPendingNotifications),
 		store:           cfg.Store,
 		notifier:        cfg.Notifier,
 		player:          cfg.Player,
@@ -230,14 +234,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	initMenu := d.menuStateLocked()
 	d.mu.Unlock()
 
-	if err := d.sched.Start(); err != nil {
-		_ = d.player.Close()
-		return err
-	}
-
 	d.runCtx, d.cancelRun = context.WithCancel(ctx)
-	d.eventLoopDone = make(chan struct{})
-	go d.eventLoop()
 
 	backend := d.trayBackend
 	if d.noTray {
@@ -267,12 +264,20 @@ func (d *Daemon) Run(ctx context.Context) error {
 	})
 	if err != nil {
 		d.cancelRun()
-		_ = d.sched.Stop()
-		<-d.eventLoopDone
 		_ = d.player.Close()
 		return err
 	}
 	d.ipcSrv = srv
+
+	if err := d.sched.Start(); err != nil {
+		d.cancelRun()
+		_ = srv.Close()
+		_ = d.player.Close()
+		return err
+	}
+
+	d.eventLoopDone = make(chan struct{})
+	go d.eventLoop()
 
 	if d.showOnStart && d.runCtx.Err() == nil {
 		if err := d.openGUI(); err != nil && d.stderr != nil {
@@ -439,13 +444,17 @@ func (d *Daemon) processSchedulerEvent(ev scheduler.Event, shuttingDown bool) {
 	case scheduler.AlarmMissed:
 		notice = notify.ForAlarmMissed(label, ev.Scheduled, use24h)
 	}
-	if d.notifier != nil && notice.Validate() == nil {
-		_ = d.notifier.Notify(notice)
-	}
-
 	if !shuttingDown && (ev.Kind == scheduler.TimerFinished || ev.Kind == scheduler.AlarmFired) {
 		_ = d.playAlertSound(soundID, vol)
 		ms.SoundPlaying = d.player != nil && d.player.IsPlaying()
+	}
+
+	if d.notifier != nil && notice.Validate() == nil {
+		if shuttingDown {
+			_ = d.notifier.Notify(notice)
+		} else {
+			d.dispatchNotify(notice)
+		}
 	}
 
 	if d.trayCtrl != nil && !shuttingDown {
@@ -460,6 +469,27 @@ func (d *Daemon) processSchedulerEvent(ev scheduler.Event, shuttingDown bool) {
 			Timestamp:    ev.Fired,
 		})
 	}
+}
+
+// dispatchNotify sends a desktop notification on a bounded background goroutine
+// so slow platform notification backends (e.g. macOS osascript fallback) never
+// delay alert audio playback or stall eventLoop.
+func (d *Daemon) dispatchNotify(notice notify.Notice) {
+	if d.notifySem != nil {
+		select {
+		case d.notifySem <- struct{}{}:
+		default:
+			return
+		}
+	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		if d.notifySem != nil {
+			defer func() { <-d.notifySem }()
+		}
+		_ = d.notifier.Notify(notice)
+	}()
 }
 
 func (d *Daemon) applyStoppedEventLocked(ev scheduler.Event) {

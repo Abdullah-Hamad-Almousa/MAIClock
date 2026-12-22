@@ -7,20 +7,17 @@ Distribution resources and installers for Windows 10/11 (**`windows/amd64`** and
 - `winres.json` — `go-winres` configuration binding `maiclock.ico`, `maiclock.manifest`, and `VERSIONINFO` for both `amd64` and `arm64`
 - `maiclock.rc` — legacy Win32 resource script for `windres`
 - `installer.nsi` — Unicode NSIS installer producing separate per-architecture installers (`maiclock-<ver>-windows-amd64-setup.exe` and `maiclock-<ver>-windows-arm64-setup.exe`)
-- `build.ps1` — PowerShell release build helper (supports `-Arch`, `-Console`, and `-EmbedResources` via `go-winres`, `windres`, or `rsrc`)
+- `build.ps1` — PowerShell release build helper (supports `-Version`, `-Commit`, `-BuildDate`, `-OutDir`, `-Arch`, `-Console`, and `-EmbedResources` via `go-winres`, `windres`, or `rsrc`; normalizes prerelease semver like `0.2.0-rc.1` to `0.2.0.0` for `go-winres`)
 
 ## Build options and installers
 
 Windows binaries cross-compile cleanly with `CGO_ENABLED=0` (`gioui.org/app` uses pure-Go D3D11/EGL and Win32; `fyne.io/systray` uses pure-Go Win32 `Shell_NotifyIconW`).
 
-- **From Linux (produces portable `.zip` and separate `amd64` & `arm64` NSIS `-setup.exe` installers in `~/Desktop/versions/windows/`):**
-  ```sh
-  go run ./scripts/make_versions -version 0.1.0 -linux-arches ""
-  ```
+- **GitHub Actions (recommended):** `.github/workflows/build-packages.yml` runs on `windows-2025` to produce portable `.zip` and separate `amd64` & `arm64` NSIS `-setup.exe` installers using `build.ps1` and `makensis`.
 - **From Windows PowerShell (with `go-winres`, `windres`, or `rsrc` on `PATH`):**
   ```powershell
-  .\packaging\windows\build.ps1 -Version 0.1.0 -Arch amd64 -EmbedResources
-  .\packaging\windows\build.ps1 -Version 0.1.0 -Arch arm64 -EmbedResources
+  .\packaging\windows\build.ps1 -Version 0.1.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch amd64 -EmbedResources
+  .\packaging\windows\build.ps1 -Version 0.1.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch arm64 -EmbedResources
   ```
 
 ### NSIS Installer (`installer.nsi`) features
@@ -32,7 +29,7 @@ Windows binaries cross-compile cleanly with `CGO_ENABLED=0` (`gioui.org/app` use
 ### `-H windowsgui` vs CLI tradeoff
 
 - **Desktop GUI release (`-H windowsgui`, default):** Prevents a black console window from flashing when launching `maiclock.exe` from Explorer, Start Menu, `HKCU\...\Run\MAIClock` (`--daemon`), or when the daemon spawns `maiclock.exe --gui`. Tradeoff: GUI-subsystem executables do not print `--status`, `--version`, or `--help` to an interactive PowerShell/Command Prompt console unless stdout/stderr is redirected (e.g. `.\maiclock.exe --status | Out-String`).
-- **Console build (`-Console` / `-windows-console`):** Keeps standard terminal stdout/stderr working interactively, but opens a console window when started from Explorer or login autostart.
+- **Console build (`-Console`):** Keeps standard terminal stdout/stderr working interactively, but opens a console window when started from Explorer or login autostart.
 
 ## Notification, tray, and autostart requirements (code-verified, runtime-untested)
 

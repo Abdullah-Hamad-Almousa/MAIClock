@@ -1,0 +1,178 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing semver git tag to release (e.g. v0.1.0 or v0.2.0-rc.1)"
+        required: true
+        type: string
+      draft:
+        description: "Create release as a draft"
+        required: false
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark release as prerelease (auto detects '-suffix' in tag)"
+        required: false
+        type: choice
+        options:
+          - auto
+          - "true"
+          - "false"
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate tag and metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      is_draft: ${{ steps.meta.outputs.is_draft }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          IN_TAG: ${{ inputs.tag }}
+          IN_DRAFT: ${{ inputs.draft }}
+          IN_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$IN_TAG"
+            IS_DRAFT="${IN_DRAFT:-true}"
+          else
+            TAG="$REF_NAME"
+            IS_DRAFT="false"
+          fi
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$TAG' does not match strict semver format vX.Y.Z or vX.Y.Z-prerelease"
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}" 2>/dev/null)"; then
+              echo "::error::Tag '$TAG' does not exist in this repository. Push the tag first before running Release."
+              exit 1
+            fi
+            if [ "$COMMIT" != "$GITHUB_SHA" ]; then
+              echo "::warning::Dispatching on ref ${GITHUB_SHA}, which differs from tag ${TAG} (${COMMIT}). Run workflow_dispatch from tag '${TAG}' to build exact tag contents."
+            fi
+          else
+            COMMIT="$GITHUB_SHA"
+          fi
+
+          VERSION="${TAG#v}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$IN_PRERELEASE" = "true" ]; then
+            IS_PRERELEASE="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$IN_PRERELEASE" = "false" ]; then
+            IS_PRERELEASE="false"
+          elif [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          # Non-blocking metadata consistency checks.
+          METAINFO_VER="$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' packaging/linux/io.maiclock.app.metainfo.xml | head -n1 || true)"
+          if [ -n "$METAINFO_VER" ] && [ "$METAINFO_VER" != "$VERSION" ]; then
+            echo "::warning file=packaging/linux/io.maiclock.app.metainfo.xml::AppStream version ($METAINFO_VER) differs from release version ($VERSION)"
+          fi
+          PKGBUILD_VER="$(sed -n 's/^pkgver=//p' packaging/linux/arch/PKGBUILD | head -n1 || true)"
+          if [ -n "$PKGBUILD_VER" ] && [ "$PKGBUILD_VER" != "$VERSION" ]; then
+            echo "::warning file=packaging/linux/arch/PKGBUILD::PKGBUILD pkgver ($PKGBUILD_VER) differs from release version ($VERSION)"
+          fi
+          SPEC_VER="$(sed -n 's/^Version:[[:space:]]*//p' packaging/linux/rpm/maiclock.spec | head -n1 || true)"
+          if [ -n "$SPEC_VER" ] && [ "$SPEC_VER" != "$VERSION" ]; then
+            echo "::warning file=packaging/linux/rpm/maiclock.spec::RPM spec Version ($SPEC_VER) differs from release version ($VERSION)"
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "is_draft=${IS_DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "Prepared release: tag=${TAG} version=${VERSION} commit=${COMMIT} draft=${IS_DRAFT} prerelease=${IS_PRERELEASE}"
+
+  build:
+    name: Build release packages
+    needs: [prepare]
+    uses: ./.github/workflows/build-packages.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      commit: ${{ needs.prepare.outputs.commit }}
+      build_date: ${{ needs.prepare.outputs.build_date }}
+      upload_retention_days: 1
+      include_freebsd_arm64: true
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify assets and generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          test -d release-assets
+          ASSET_COUNT="$(find release-assets -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          if [ "$ASSET_COUNT" -lt 1 ]; then
+            echo "error: no release assets downloaded" >&2
+            exit 1
+          fi
+          while IFS= read -r -d '' f; do
+            if [ ! -s "$f" ]; then
+              echo "error: release asset is empty: $f" >&2
+              exit 1
+            fi
+          done < <(find release-assets -maxdepth 1 -type f -print0)
+
+          (cd release-assets && LC_ALL=C sha256sum * | sort -k2) > SHA256SUMS.txt
+          mv -f SHA256SUMS.txt release-assets/SHA256SUMS.txt
+
+          echo "Release assets ($ASSET_COUNT files + SHA256SUMS.txt):"
+          ls -la release-assets
+          echo "--- SHA256SUMS.txt ---"
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: MAIClock ${{ needs.prepare.outputs.tag }}
+          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: release-assets/*

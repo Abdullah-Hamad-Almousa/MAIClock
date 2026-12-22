@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"runtime"
+	"strings"
+
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 )
@@ -104,15 +107,27 @@ var shortcutCatalog = []ShortcutEntry{
 	{Keys: "Ctrl+,", Description: "Open Settings"},
 	{Keys: "F1", Description: "Open Help"},
 	{Keys: "Esc", Description: "Close menu/dialog, or close window"},
-	{Keys: "Ctrl+Q", Description: "Close window (keep daemon running)"},
+	{Keys: "Ctrl+Q / Ctrl+W", Description: "Close window (keep daemon running)"},
 	{Keys: "Ctrl+Shift+Q", Description: "Quit MAIClock daemon"},
 }
 
-// ShortcutCatalog returns a copy of the planned keyboard shortcut table.
-func ShortcutCatalog() []ShortcutEntry {
+// ShortcutCatalogForOS returns a copy of the planned keyboard shortcut table
+// formatted for the given runtime.GOOS ("darwin" displays Cmd+; others Ctrl+).
+func ShortcutCatalogForOS(goos string) []ShortcutEntry {
 	out := make([]ShortcutEntry, len(shortcutCatalog))
 	copy(out, shortcutCatalog)
+	if goos == "darwin" {
+		for i := range out {
+			out[i].Keys = strings.ReplaceAll(out[i].Keys, "Ctrl+", "Cmd+")
+		}
+	}
 	return out
+}
+
+// ShortcutCatalog returns a copy of the planned keyboard shortcut table for the
+// current operating system.
+func ShortcutCatalog() []ShortcutEntry {
+	return ShortcutCatalogForOS(runtime.GOOS)
 }
 
 // MatchShortcut translates a Gio key event into a shell Action.
@@ -143,6 +158,10 @@ func MatchShortcut(ev key.Event, inputFocused bool) Action {
 				return Action{Kind: ActionQuitApp}
 			}
 			return Action{Kind: ActionCloseWindow}
+		case "W":
+			if !hasShift {
+				return Action{Kind: ActionCloseWindow}
+			}
 		case "1":
 			if !hasShift {
 				return Action{Kind: ActionSwitchTab, Tab: TabTimer}
@@ -202,6 +221,7 @@ func globalKeyFilters() []event.Filter {
 		key.Filter{Name: "4", Optional: mods},
 		key.Filter{Name: "N", Optional: mods},
 		key.Filter{Name: "Q", Optional: mods},
+		key.Filter{Name: "W", Optional: mods},
 		key.Filter{Name: ",", Optional: mods},
 		key.Filter{Name: "R", Optional: mods},
 		key.Filter{Name: "L", Optional: mods},

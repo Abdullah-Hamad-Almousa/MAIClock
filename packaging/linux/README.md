@@ -9,20 +9,47 @@ Distribution definitions and builders for Linux across **`amd64` (`x86_64`)**, *
 - `nfpm.yaml` + `scripts/{postinstall,postremove}.sh` — builds `.deb`, `.rpm`, and Arch `.pkg.tar.zst` packages
 - `rpm/maiclock.spec` — native `rpmbuild` spec for Fedora/RHEL/openSUSE (`x86_64`, `aarch64`, `riscv64`)
 - `arch/PKGBUILD` & `arch/.SRCINFO` — native Arch Linux `makepkg` recipe (`x86_64`, `aarch64`, `riscv64`)
-- `appimage/build-appimage.sh` — builds self-contained `.AppImage` bundles (`x86_64` & `aarch64` via `AppImage/type2-runtime`; `riscv64` via `VHSgunzo/uruntime`)
+- `appimage/build-appimage.sh` — builds self-contained `.AppImage` bundles (`x86_64` & `aarch64` via `AppImage/type2-runtime`; `riscv64` via `VHSgunzo/uruntime`); requires `--runtime PATH` or `APPIMAGE_RUNTIME`
 - `flatpak/io.maiclock.app.yml`, `flatpak/io.maiclock.app.desktop`, `flatpak/build-flatpak.sh` — Flatpak manifest and single-file `.flatpak` bundle builder targeting `org.freedesktop.Platform//25.08`
 
 ## Build all Linux formats & architectures
 
-From an `x86_64` Linux host (no `sudo` required; cross-compiles `arm64` and `riscv64` GUI binaries with `CGO_ENABLED=1` via cached Zig + Ubuntu Noble ports sysroots in `.cache/`):
+Automated native/CGO builds for `amd64`, `arm64`, and `riscv64` (producing `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage`, and `.flatpak` artifacts) run in **GitHub Actions** via `.github/workflows/build-packages.yml`.
+
+## Local single-format builds
+
+### `deb` / `rpm` / Arch `.pkg.tar.zst` (`nfpm`)
 
 ```sh
-make versions RELEASE_VERSION=0.1.0
-# or Linux only:
-go run ./scripts/make_versions -version 0.1.0 -windows-arches ""
+make release
+VERSION=0.1.0 NFPM_ARCH=amd64 BIN_PATH=bin/maiclock \
+  nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/maiclock_0.1.0_amd64.deb
 ```
 
-## Native single-format install / build
+### AppImage
+
+Provide a verified AppImage runtime (`AppImage/type2-runtime` for `x86_64`/`aarch64`, or `uruntime` for `riscv64`) via `--runtime` or `APPIMAGE_RUNTIME`:
+
+```sh
+./packaging/linux/appimage/build-appimage.sh \
+  --bin bin/maiclock \
+  --arch x86_64 \
+  --version 0.1.0 \
+  --runtime /path/to/runtime-x86_64 \
+  --out dist/MAIClock-0.1.0-x86_64.AppImage
+```
+
+### Flatpak
+
+```sh
+./packaging/linux/flatpak/build-flatpak.sh \
+  --bin bin/maiclock \
+  --arch x86_64 \
+  --version 0.1.0 \
+  --out dist/io.maiclock.app-0.1.0-x86_64.flatpak
+```
+
+## Native single-format install
 
 Tarball / source install:
 

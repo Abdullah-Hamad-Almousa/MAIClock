@@ -632,8 +632,8 @@ func TestConcurrentPlayerOperations(t *testing.T) {
 }
 
 func TestOtoIntegration(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping real audio device integration test in -short mode")
+	if os.Getenv("MAICLOCK_TEST_AUDIO") != "1" {
+		t.Skip("set MAICLOCK_TEST_AUDIO=1 to run real audio device integration test")
 	}
 
 	b := DefaultBackend()
