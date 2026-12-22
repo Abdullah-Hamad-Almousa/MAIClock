@@ -37,7 +37,30 @@ func TestGUISubprocessHelper(t *testing.T) {
 	}
 	for i, arg := range os.Args {
 		if arg == "--" {
-			os.Exit(Run(os.Args[i+1:], os.Stdout, os.Stderr))
+			args := os.Args[i+1:]
+			// In headless Linux/FreeBSD environments without a display server,
+			// run the real IPC client loop instead of racing Gio window init failure.
+			if (runtime.GOOS == "linux" || runtime.GOOS == "freebsd") &&
+				os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+				var dir string
+				for j := 0; j < len(args)-1; j++ {
+					if args[j] == "--config-dir" {
+						dir = args[j+1]
+						break
+					}
+				}
+				if dir != "" {
+					if err := ui.Run(context.Background(), ui.ClientConfig{
+						ConfigDir:  dir,
+						Version:    FullVersion(),
+						OpenWindow: false,
+					}); err != nil {
+						os.Exit(1)
+					}
+					os.Exit(0)
+				}
+			}
+			os.Exit(Run(args, os.Stdout, os.Stderr))
 		}
 	}
 	os.Exit(2)
