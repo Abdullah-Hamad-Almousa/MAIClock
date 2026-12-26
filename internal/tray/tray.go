@@ -52,13 +52,14 @@ type Backend interface {
 
 // Callbacks receives user actions triggered from the system tray.
 type Callbacks struct {
-	OnReady         func()
-	OnOpenWindow    func()
-	OnStartPreset   func(index int)
-	OnToggleTimers  func()
-	OnResetFinished func()
-	OnStopSound     func()
-	OnQuit          func()
+	OnReady           func()
+	OnOpenWindow      func()
+	OnStartPreset     func(index int)
+	OnToggleTimers    func()
+	OnResetFinished   func()
+	OnStopSound       func()
+	OnToggleAutostart func()
+	OnQuit            func()
 }
 
 // MenuState drives dynamic tray menu labels and enabled states.
@@ -70,6 +71,8 @@ type MenuState struct {
 	EnabledAlarms      int
 	RunningStopwatches int
 	SoundPlaying       bool
+	Autostart          bool
+	AutostartSupported bool
 	Presets            [model.NumPresets]time.Duration
 }
 
@@ -100,6 +103,7 @@ type Controller struct {
 	toggleItem    Item
 	resetItem     Item
 	stopSoundItem Item
+	autostartItem Item
 	quitItem      Item
 
 	quitOnce sync.Once
@@ -171,6 +175,9 @@ func (c *Controller) Run(ctx context.Context) error {
 		c.toggleItem = c.backend.AddMenuItem("Pause Running Timers", "Pause running timers or resume paused timers")
 		c.resetItem = c.backend.AddMenuItem("Reset Finished Timers", "Reset finished timers back to idle")
 		c.stopSoundItem = c.backend.AddMenuItem("Stop Alert Sound", "Stop currently playing alert sound")
+		c.backend.AddSeparator()
+
+		c.autostartItem = c.backend.AddMenuItem("Start on Login", "Start MAIClock automatically when you log in")
 		c.backend.AddSeparator()
 
 		c.quitItem = c.backend.AddMenuItem("Quit MAIClock", "Stop the MAIClock daemon and exit")
@@ -260,6 +267,20 @@ func (c *Controller) applyStateLocked(st MenuState) {
 	} else {
 		c.stopSoundItem.Disable()
 	}
+
+	if c.autostartItem != nil {
+		switch {
+		case st.Autostart:
+			c.autostartItem.SetTitle("✓ Start on Login")
+			c.autostartItem.Enable()
+		case st.AutostartSupported:
+			c.autostartItem.SetTitle("Start on Login")
+			c.autostartItem.Enable()
+		default:
+			c.autostartItem.SetTitle("Start on Login (Unsupported)")
+			c.autostartItem.Disable()
+		}
+	}
 }
 
 func (c *Controller) startClickLoops(wg *sync.WaitGroup, stopCh <-chan struct{}) {
@@ -299,6 +320,7 @@ func (c *Controller) startClickLoops(wg *sync.WaitGroup, stopCh <-chan struct{})
 	watch(c.toggleItem, c.callbacks.OnToggleTimers)
 	watch(c.resetItem, c.callbacks.OnResetFinished)
 	watch(c.stopSoundItem, c.callbacks.OnStopSound)
+	watch(c.autostartItem, c.callbacks.OnToggleAutostart)
 	watch(c.quitItem, c.callbacks.OnQuit)
 }
 

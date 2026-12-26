@@ -4,7 +4,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 BIN_PATH=""
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist}"
 ABI=""
@@ -20,7 +20,7 @@ Builds a native FreeBSD .pkg using `pkg create -M +MANIFEST -r <stage> -o <out>`
 and/or a release .tar.gz compatible with packaging/freebsd/install.sh.
 
 Options:
-  --version VER    Package version (default: $VERSION or 0.1.0; leading 'v' stripped)
+  --version VER    Package version (default: $VERSION or 0.2.0; leading 'v' stripped)
   --bin PATH       Path to compiled FreeBSD maiclock binary (required)
   --out DIR        Output directory (default: $OUT_DIR or <repo>/dist)
   --abi ABI        FreeBSD package ABI (default: `pkg config abi`)
@@ -227,8 +227,8 @@ MANIFEST="$TMP_DIR/+MANIFEST"
   "origin": "deskutils/maiclock",
   "version": "$PKG_VERSION",
   "comment": "Lightweight multi-timer desktop clock",
-  "maintainer": "noreply@maiclock.io",
-  "www": "https://github.com/Abdullah-Hamad-Almousa/MAIClock",
+  "maintainer": "noreply@modelai.website",
+  "www": "https://modelai.website",
   "abi": "$ABI",
   "prefix": "$PREFIX",
   "desc": "MAIClock (Model AI Clock) is a lightweight, offline desktop clock built with Go and Gio featuring concurrent countdown timers, stopwatches, alarms, and a world clock.",

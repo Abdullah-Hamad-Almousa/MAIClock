@@ -62,6 +62,10 @@ const (
 	// playback ends before Suspend is called.
 	DefaultIdleSuspendDelay = 2 * time.Second
 
+	// DefaultLoopGap is the default pause between repetitions when playing a
+	// looping alert sound until the user stops it.
+	DefaultLoopGap = time.Second
+
 	defaultPollInterval   = 25 * time.Millisecond
 	maxFallbackSoundBytes = 4 << 20 // safety cap if a custom fs.File is not io.Seeker
 )
@@ -153,6 +157,11 @@ type Config struct {
 }
 
 type playback struct {
+	soundPath string
+	volume    float64
+	loop      bool
+	loopGap   time.Duration
+
 	sp       StreamPlayer
 	closer   io.Closer
 	stopOnce sync.Once
@@ -208,11 +217,23 @@ func New(cfg Config) *Player {
 	}
 }
 
-// Play starts playing soundID at volume (0-100) asynchronously.
+// Play starts playing soundID at volume (0-100) asynchronously once.
 // Calling Play while a previous sound is playing stops and replaces it.
 // Volume 0 or SoundSilent stops any active sound without initializing the audio backend.
 func (p *Player) Play(soundID string, volume int) error {
-	_, err := p.startPlayback(soundID, volume)
+	_, err := p.startPlayback(soundID, volume, false, 0)
+	return err
+}
+
+// PlayLoop starts playing soundID at volume (0-100) repeatedly with a pause of
+// gap between iterations until Stop, Suspend, Close, or another Play/PlayLoop
+// call replaces it. Volume 0 or SoundSilent stops any active sound without
+// initializing the audio backend.
+func (p *Player) PlayLoop(soundID string, volume int, gap time.Duration) error {
+	if gap < 0 {
+		gap = 0
+	}
+	_, err := p.startPlayback(soundID, volume, true, gap)
 	return err
 }
 
@@ -226,7 +247,7 @@ func (p *Player) PlayAndWait(ctx context.Context, soundID string, volume int) er
 		return err
 	}
 
-	pb, err := p.startPlayback(soundID, volume)
+	pb, err := p.startPlayback(soundID, volume, false, 0)
 	if err != nil {
 		return err
 	}
@@ -330,7 +351,7 @@ func (p *Player) IsBackendSuspended() bool {
 	return p.suspended
 }
 
-func (p *Player) startPlayback(soundID string, volume int) (*playback, error) {
+func (p *Player) startPlayback(soundID string, volume int, loop bool, loopGap time.Duration) (*playback, error) {
 	if volume < 0 || volume > 100 {
 		return nil, fmt.Errorf("%w: %d", ErrInvalidVolume, volume)
 	}
@@ -394,13 +415,17 @@ func (p *Player) startPlayback(soundID string, volume int) (*playback, error) {
 	}
 
 	pb := &playback{
-		sp:     sp,
-		closer: closer,
-		stopCh: make(chan struct{}),
-		doneCh: make(chan struct{}),
+		soundPath: info.Path,
+		volume:    float64(volume) / 100.0,
+		loop:      loop,
+		loopGap:   loopGap,
+		sp:        sp,
+		closer:    closer,
+		stopCh:    make(chan struct{}),
+		doneCh:    make(chan struct{}),
 	}
 
-	sp.SetVolume(float64(volume) / 100.0)
+	sp.SetVolume(pb.volume)
 	sp.Play()
 
 	p.stateMu.Lock()
@@ -542,38 +567,98 @@ func (p *Player) monitor(pb *playback) {
 	defer ticker.Stop()
 
 	var playErr error
-loop:
+outer:
 	for {
-		if err := pb.sp.Err(); err != nil {
-			playErr = fmt.Errorf("audio: stream error: %w", err)
-			break
+		stopped := false
+		for {
+			if err := pb.sp.Err(); err != nil {
+				playErr = fmt.Errorf("audio: stream error: %w", err)
+				break
+			}
+			if err := p.backend.Err(); err != nil {
+				playErr = fmt.Errorf("audio: backend error: %w", err)
+				break
+			}
+			if !pb.sp.IsPlaying() {
+				break
+			}
+			select {
+			case <-pb.stopCh:
+				stopped = true
+				break
+			case <-ticker.C:
+			}
+			if stopped {
+				break
+			}
 		}
-		if err := p.backend.Err(); err != nil {
-			playErr = fmt.Errorf("audio: backend error: %w", err)
-			break
+
+		if playErr == nil {
+			if err := pb.sp.Err(); err != nil {
+				playErr = fmt.Errorf("audio: stream error: %w", err)
+			}
 		}
-		if !pb.sp.IsPlaying() {
-			break
+
+		// Reset stops source reads cleanly before we close the underlying file.
+		pb.sp.Reset()
+		pb.sp = nil
+		if pb.closer != nil {
+			_ = pb.closer.Close()
+			pb.closer = nil
 		}
+
+		if stopped || playErr != nil || !pb.loop {
+			break outer
+		}
+
 		select {
 		case <-pb.stopCh:
-			break loop
-		case <-ticker.C:
+			break outer
+		default:
 		}
+
+		if pb.loopGap > 0 {
+			timer := time.NewTimer(pb.loopGap)
+			select {
+			case <-pb.stopCh:
+				timer.Stop()
+				break outer
+			case <-timer.C:
+			}
+		}
+
+		p.stateMu.Lock()
+		keepLooping := p.active == pb && !p.closed && !p.suspended
+		p.stateMu.Unlock()
+		if !keepLooping {
+			break outer
+		}
+
+		if err := p.backend.Err(); err != nil {
+			playErr = fmt.Errorf("audio: backend error: %w", err)
+			break outer
+		}
+
+		dec, closer, err := openMP3Decoder(p.fs, pb.soundPath)
+		if err != nil {
+			playErr = err
+			break outer
+		}
+		sp, err := p.backend.NewPlayer(dec)
+		if err != nil {
+			if closer != nil {
+				_ = closer.Close()
+			}
+			playErr = fmt.Errorf("audio: create player: %w", err)
+			break outer
+		}
+		pb.sp = sp
+		pb.closer = closer
+		sp.SetVolume(pb.volume)
+		sp.Play()
 	}
 
-	if playErr == nil {
-		if err := pb.sp.Err(); err != nil {
-			playErr = fmt.Errorf("audio: stream error: %w", err)
-		}
-	}
 	pb.err = playErr
-
-	// Reset stops source reads cleanly before we close the underlying file.
-	pb.sp.Reset()
-	if pb.closer != nil {
-		_ = pb.closer.Close()
-	}
 
 	p.stateMu.Lock()
 	if p.active == pb {

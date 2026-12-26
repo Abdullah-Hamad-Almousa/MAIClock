@@ -29,8 +29,8 @@ MAIClock ("Model AI Clock") is a lightweight, offline desktop clock focused on r
 |---|---|
 | `make check` | Runs `fmt-check`, `vet`, `test`, and debug `build` (`bin/maiclock`) |
 | `make vet-all` | Cross-vets `linux`, `windows`, `darwin`, and `freebsd` with `CGO_ENABLED=0` |
-| `make release VERSION=0.1.0` | Stripped native host binary (`-trimpath -ldflags "-s -w"`) -> `bin/maiclock` |
-| `make release VERSION=0.1.0 COMMIT=<sha> BUILD_DATE=<rfc3339>` | Same as above with version metadata embedded for `--version` and About |
+| `make release VERSION=0.2.0` | Stripped native host binary (`-trimpath -ldflags "-s -w"`) -> `bin/maiclock` |
+| `make release VERSION=0.2.0 COMMIT=<sha> BUILD_DATE=<rfc3339>` | Same as above with version metadata embedded for `--version` and About |
 | `make package-check` | Validates `.desktop` entries, AppStream metainfo, `PKGBUILD`, and packaging shell scripts |
 | `make clean` | Removes `bin/` and `dist/` |
 | `./packaging/linux/install.sh` | Installs Linux binary, `.desktop` launcher, and `hicolor` icons (default `~/.local`; supports `--prefix` and `--uninstall`) |
@@ -129,4 +129,8 @@ Measured on Linux `amd64` (kernel `7.0.0-43-generic`, Zorin OS 18.1 / Ubuntu 24.
 
 ## License
 
-Copyright (c) 2026 Abdullah Hamad Almousa. All Rights Reserved. See [LICENSE](LICENSE) for details.
+## Website & License
+
+Website: https://modelai.website
+
+© Model AI. All Rights Reserved. See [LICENSE](LICENSE) for details.

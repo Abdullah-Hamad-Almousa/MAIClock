@@ -1,10 +1,10 @@
 Name:           maiclock
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Lightweight multi-timer desktop clock
 
 License:        Proprietary
-URL:            https://github.com/Abdullah-Hamad-Almousa/MAIClock
+URL:            https://modelai.website
 ExclusiveArch:  x86_64 aarch64 riscv64
 
 Source0:        %{name}-%{version}.tar.gz
@@ -65,5 +65,11 @@ install -Dm644 README.md %{buildroot}%{_docdir}/%{name}/README.md
 %{_datadir}/metainfo/io.maiclock.app.metainfo.xml
 
 %changelog
+* Sat Dec 26 2026 Model AI <noreply@modelai.website> - 0.2.0-1
+- Show current version and check GitHub Releases for updates
+- Repeat alert sounds until stopped by the user
+- Expose Start on Login in Settings and System Tray
+- Add Model AI developer info, website link, and new moon logo
+
 * Tue Nov 24 2026 MAIClock Contributors <noreply@maiclock.io> - 0.1.0-1
 - Multi-architecture Linux RPM packaging release

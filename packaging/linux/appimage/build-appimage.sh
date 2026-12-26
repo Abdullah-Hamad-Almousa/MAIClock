@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 BIN_PATH=""
 ARCH=""
-VERSION="0.1.0"
+VERSION="0.2.0"
 OUT_FILE=""
 RUNTIME_BIN="${APPIMAGE_RUNTIME:-}"
 
@@ -17,7 +17,7 @@ Usage: build-appimage.sh --bin PATH --arch <x86_64|aarch64|riscv64> --version VE
 Options:
   --bin PATH       Path to compiled maiclock binary (required)
   --arch ARCH      Target arch: x86_64, aarch64, or riscv64 (required)
-  --version VER    Package version (default: 0.1.0)
+  --version VER    Package version (default: 0.2.0)
   --out FILE       Output .AppImage path (required)
   --runtime PATH   Path to AppImage runtime binary (or set APPIMAGE_RUNTIME env var)
 EOF

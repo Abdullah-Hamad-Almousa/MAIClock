@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 COMMIT="${COMMIT:-}"
 BUILD_DATE="${BUILD_DATE:-}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist}"
@@ -19,7 +19,7 @@ usage() {
 Usage: build-app.sh [options]
 
 Options:
-  --version VER      Bundle/app semver (default: $VERSION or 0.1.0; leading 'v' stripped)
+  --version VER      Bundle/app semver (default: $VERSION or 0.2.0; leading 'v' stripped)
   --commit SHA       Optional git commit SHA for -ldflags injection
   --build-date DATE  Optional UTC build date (RFC3339) for -ldflags injection
   --arch ARCH        Target macOS architecture: arm64 or amd64 (default: $GOARCH or host)

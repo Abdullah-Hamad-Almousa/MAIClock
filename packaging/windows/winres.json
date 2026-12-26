@@ -13,17 +13,19 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "0.1.0.0",
-          "product_version": "0.1.0.0"
+          "file_version": "0.2.0.0",
+          "product_version": "0.2.0.0"
         },
         "info": {
           "0409": {
+            "CompanyName": "Model AI",
             "FileDescription": "MAIClock (Model AI Clock)",
-            "FileVersion": "0.1.0",
+            "FileVersion": "0.2.0",
             "InternalName": "maiclock",
+            "LegalCopyright": "© Model AI. All Rights Reserved.",
             "OriginalFilename": "maiclock.exe",
             "ProductName": "MAIClock",
-            "ProductVersion": "0.1.0"
+            "ProductVersion": "0.2.0"
           }
         }
       }

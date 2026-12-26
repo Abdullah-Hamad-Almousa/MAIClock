@@ -1,8 +1,8 @@
 pkgbase = maiclock
 	pkgdesc = Lightweight multi-timer desktop clock built with Go and Gio
-	pkgver = 0.1.0
+	pkgver = 0.2.0
 	pkgrel = 1
-	url = https://github.com/Abdullah-Hamad-Almousa/MAIClock
+	url = https://modelai.website
 	arch = x86_64
 	arch = aarch64
 	arch = riscv64
@@ -21,7 +21,7 @@ pkgbase = maiclock
 	optdepends = pipewire-pulse: Audio alert playback via PipeWire/PulseAudio
 	optdepends = alsa-lib: Fallback ALSA audio alert playback
 	optdepends = libnotify: Desktop notification fallback
-	source = maiclock-0.1.0.tar.gz
+	source = maiclock-0.2.0.tar.gz
 	sha256sums = SKIP
 
 pkgname = maiclock

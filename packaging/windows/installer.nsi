@@ -1,10 +1,10 @@
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.2.0"
 !endif
 !ifndef APP_VI_VERSION
-  !define APP_VI_VERSION "0.1.0.0"
+  !define APP_VI_VERSION "0.2.0.0"
 !endif
 !ifndef APP_ARCH
   !define APP_ARCH "amd64"
@@ -41,7 +41,8 @@ VIAddVersionKey "ProductName" "MAIClock"
 VIAddVersionKey "FileDescription" "MAIClock ${APP_VERSION} (${APP_ARCH_LABEL}) Installer"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Abdullah Hamad Almousa. All Rights Reserved."
+VIAddVersionKey "CompanyName" "Model AI"
+VIAddVersionKey "LegalCopyright" "© Model AI. All Rights Reserved."
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${REPO_ROOT}\packaging\windows\maiclock.ico"

@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"maiclock/internal/audio"
+	"maiclock/internal/autostart"
 	"maiclock/internal/ipc"
 	"maiclock/internal/notify"
+	"maiclock/internal/tray"
 )
 
 func TestVersionMetadata(t *testing.T) {
@@ -112,6 +114,81 @@ func TestNotifyDoesNotBlockAlertAudio(t *testing.T) {
 	}
 
 	release()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon Run error = %v", err)
+	}
+}
+
+func TestDaemonTrayToggleAutostart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	hb := tray.NewHeadlessBackend()
+	var (
+		mu       sync.Mutex
+		applyLog []bool
+	)
+	asMgr := &stubAutostartManager{
+		cap: autostart.Capability{Supported: true, Method: "stub"},
+		onApply: func(enabled bool, _ string) error {
+			mu.Lock()
+			applyLog = append(applyLog, enabled)
+			mu.Unlock()
+			return nil
+		},
+	}
+
+	ready := make(chan struct{})
+	d := NewDaemon(DaemonConfig{
+		ConfigDir:       dir,
+		TrayBackend:     hb,
+		Notifier:        notify.Nop{},
+		Player:          audio.New(audio.Config{Backend: &fakeAudioBackend{}, IdleSuspendDelay: -1}),
+		Autostart:       asMgr,
+		AutostartExe:    "/usr/local/bin/maiclock",
+		PersistDebounce: 10 * time.Millisecond,
+		Ready:           ready,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	<-ready
+
+	waitCond(t, 2*time.Second, func() bool {
+		return hb.TriggerClickByTitle("Start on Login")
+	})
+
+	waitCond(t, 2*time.Second, func() bool {
+		snap := hb.Snapshot()
+		for _, it := range snap.MenuItems {
+			if !it.Separator && it.Title == "✓ Start on Login" {
+				return true
+			}
+		}
+		return false
+	})
+
+	mu.Lock()
+	gotLog := append([]bool(nil), applyLog...)
+	mu.Unlock()
+	if len(gotLog) != 1 || !gotLog[0] {
+		t.Fatalf("autostart applyLog = %v, want [true]", gotLog)
+	}
+
+	c, err := ipc.Dial(dir)
+	if err != nil {
+		t.Fatalf("Dial error = %v", err)
+	}
+	var stSnap ipc.StateSnapshot
+	if err := c.Call(ctx, ipc.CmdGetState, nil, &stSnap); err != nil {
+		t.Fatalf("CmdGetState error = %v", err)
+	}
+	if !stSnap.State.Settings.Autostart {
+		t.Fatal("expected Settings.Autostart = true after tray toggle")
+	}
+
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("daemon Run error = %v", err)

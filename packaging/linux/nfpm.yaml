@@ -5,8 +5,8 @@ version: "${VERSION}"
 release: "1"
 section: "utils"
 priority: "optional"
-maintainer: "MAIClock Contributors <noreply@maiclock.io>"
-homepage: "https://github.com/Abdullah-Hamad-Almousa/MAIClock"
+maintainer: "Model AI <noreply@modelai.website>"
+homepage: "https://modelai.website"
 license: "Proprietary"
 description: |
   Lightweight multi-timer desktop clock built with Go and Gio.
@@ -85,7 +85,7 @@ overrides:
       - libnotify
     rpm:
       group: "Applications/Productivity"
-      packager: "MAIClock Contributors <noreply@maiclock.io>"
+      packager: "Model AI <noreply@modelai.website>"
   archlinux:
     depends:
       - glibc
@@ -101,6 +101,6 @@ overrides:
       - "alsa-lib: Fallback ALSA audio alert playback"
       - "libnotify: Desktop notification fallback"
     archlinux:
-      packager: "MAIClock Contributors <noreply@maiclock.io>"
+      packager: "Model AI <noreply@modelai.website>"
       scripts:
         postupgrade: "packaging/linux/scripts/postinstall.sh"

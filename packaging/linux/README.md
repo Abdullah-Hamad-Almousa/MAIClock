@@ -22,8 +22,8 @@ Automated native/CGO builds for `amd64`, `arm64`, and `riscv64` (producing `.tar
 
 ```sh
 make release
-VERSION=0.1.0 NFPM_ARCH=amd64 BIN_PATH=bin/maiclock \
-  nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/maiclock_0.1.0_amd64.deb
+VERSION=0.2.0 NFPM_ARCH=amd64 BIN_PATH=bin/maiclock \
+  nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/maiclock_0.2.0_amd64.deb
 ```
 
 ### AppImage
@@ -34,9 +34,9 @@ Provide a verified AppImage runtime (`AppImage/type2-runtime` for `x86_64`/`aarc
 ./packaging/linux/appimage/build-appimage.sh \
   --bin bin/maiclock \
   --arch x86_64 \
-  --version 0.1.0 \
+  --version 0.2.0 \
   --runtime /path/to/runtime-x86_64 \
-  --out dist/MAIClock-0.1.0-x86_64.AppImage
+  --out dist/MAIClock-0.2.0-x86_64.AppImage
 ```
 
 ### Flatpak
@@ -45,8 +45,8 @@ Provide a verified AppImage runtime (`AppImage/type2-runtime` for `x86_64`/`aarc
 ./packaging/linux/flatpak/build-flatpak.sh \
   --bin bin/maiclock \
   --arch x86_64 \
-  --version 0.1.0 \
-  --out dist/io.maiclock.app-0.1.0-x86_64.flatpak
+  --version 0.2.0 \
+  --out dist/io.maiclock.app-0.2.0-x86_64.flatpak
 ```
 
 ## Native single-format install
@@ -69,7 +69,7 @@ cd packaging/linux/arch && makepkg -si
 Flatpak local install:
 
 ```sh
-flatpak install --user path/to/io.maiclock.app-0.1.0-x86_64.flatpak
+flatpak install --user path/to/io.maiclock.app-0.2.0-x86_64.flatpak
 flatpak run io.maiclock.app
 ```
 

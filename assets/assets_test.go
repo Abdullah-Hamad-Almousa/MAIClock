@@ -83,6 +83,22 @@ func TestEmbeddedIcons(t *testing.T) {
 	if icoData[6] != 32 || icoData[7] != 32 {
 		t.Fatalf("tray.ico entry dimensions = %dx%d, want 32x32", icoData[6], icoData[7])
 	}
+
+	const maxLogoBytes = 65536
+	logoData, err := LogoPNG()
+	if err != nil {
+		t.Fatalf("LogoPNG: %v", err)
+	}
+	if len(logoData) == 0 || len(logoData) > maxLogoBytes {
+		t.Fatalf("logo.png size = %d, want (0, %d]", len(logoData), maxLogoBytes)
+	}
+	logoCfg, err := png.DecodeConfig(bytes.NewReader(logoData))
+	if err != nil {
+		t.Fatalf("png.DecodeConfig(logo.png): %v", err)
+	}
+	if logoCfg.Width != 128 || logoCfg.Height != 128 {
+		t.Fatalf("logo.png dimensions = %dx%d, want 128x128", logoCfg.Width, logoCfg.Height)
+	}
 }
 
 func TestEmbeddedFonts(t *testing.T) {

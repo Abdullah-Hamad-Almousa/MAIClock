@@ -39,7 +39,7 @@ Stock FreeBSD `make` is BSD make, not GNU make. Use `gmake` for the repository `
 gmake release
 
 # Or directly with go
-CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=0.1.0" -o bin/maiclock ./cmd/app
+CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X maiclock/internal/app.version=0.2.0" -o bin/maiclock ./cmd/app
 ```
 
 ## Installing with `install.sh`
@@ -57,8 +57,8 @@ sudo ./packaging/freebsd/install.sh --uninstall
 From an extracted release tarball (`maiclock-<ver>-freebsd-<arch>.tar.gz`, which places `maiclock`, `install.sh`, `maiclock.desktop`, `maiclock.svg`, `maiclock-32.png`, `maiclock-512.png`, `io.maiclock.app.metainfo.xml`, and `LICENSE` together):
 
 ```sh
-tar -xzf maiclock-0.1.0-freebsd-amd64.tar.gz
-cd maiclock-0.1.0-freebsd-amd64
+tar -xzf maiclock-0.2.0-freebsd-amd64.tar.gz
+cd maiclock-0.2.0-freebsd-amd64
 sudo ./install.sh
 ```
 
@@ -66,7 +66,7 @@ sudo ./install.sh
 
 ```sh
 ./packaging/freebsd/build-pkg.sh \
-  --version 0.1.0 \
+  --version 0.2.0 \
   --bin bin/maiclock \
   --arch amd64 \
   --out dist \

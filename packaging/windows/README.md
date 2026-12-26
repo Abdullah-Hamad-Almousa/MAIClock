@@ -16,8 +16,8 @@ Windows binaries cross-compile cleanly with `CGO_ENABLED=0` (`gioui.org/app` use
 - **GitHub Actions (recommended):** `.github/workflows/build-packages.yml` runs on `windows-2025` to produce portable `.zip` and separate `amd64` & `arm64` NSIS `-setup.exe` installers using `build.ps1` and `makensis`.
 - **From Windows PowerShell (with `go-winres`, `windres`, or `rsrc` on `PATH`):**
   ```powershell
-  .\packaging\windows\build.ps1 -Version 0.1.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch amd64 -EmbedResources
-  .\packaging\windows\build.ps1 -Version 0.1.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch arm64 -EmbedResources
+  .\packaging\windows\build.ps1 -Version 0.2.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch amd64 -EmbedResources
+  .\packaging\windows\build.ps1 -Version 0.2.0 -Commit abc1234 -BuildDate 2026-12-22T00:00:00Z -Arch arm64 -EmbedResources
   ```
 
 ### NSIS Installer (`installer.nsi`) features

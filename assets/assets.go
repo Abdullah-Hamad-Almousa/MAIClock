@@ -7,7 +7,8 @@
 //
 // The fonts/ directory contains Latin-subset Regular and Bold UI fonts,
 // sounds/ contains 3 embedded MP3 alert clips, icons/ holds the tray icons
-// (`tray.png` and `tray.ico`), and tzdata/ holds `cities.tsv` for the World tab.
+// (`tray.png` and `tray.ico`) and in-app logo (`logo.png`), and tzdata/ holds
+// `cities.tsv` for the World tab.
 package assets
 
 import (
@@ -27,6 +28,7 @@ const (
 
 	IconTrayPNG = "icons/tray.png"
 	IconTrayICO = "icons/tray.ico"
+	IconLogoPNG = "icons/logo.png"
 
 	CitiesTSV = "tzdata/cities.tsv"
 )
@@ -49,6 +51,9 @@ func TrayIconPNG() ([]byte, error) { return fs.ReadFile(files, IconTrayPNG) }
 
 // TrayIconICO returns the embedded Windows ICO system tray icon bytes.
 func TrayIconICO() ([]byte, error) { return fs.ReadFile(files, IconTrayICO) }
+
+// LogoPNG returns the embedded PNG application logo bytes for in-app rendering.
+func LogoPNG() ([]byte, error) { return fs.ReadFile(files, IconLogoPNG) }
 
 // CitiesData returns the embedded UTF-8 TSV city/country/IANA time-zone catalog.
 func CitiesData() ([]byte, error) { return fs.ReadFile(files, CitiesTSV) }

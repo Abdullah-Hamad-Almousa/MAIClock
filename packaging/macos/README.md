@@ -18,11 +18,11 @@ Both `gioui.org/app` (`v0.10.3`) and `fyne.io/systray` (`v1.12.2`) require **CGo
 
 ```sh
 # Build dist/MAIClock.app for the host architecture (ad-hoc signed)
-./packaging/macos/build-app.sh --version 0.1.0
+./packaging/macos/build-app.sh --version 0.2.0
 
 # Build .app, .dmg, and .zip with version metadata injection
 ./packaging/macos/build-app.sh \
-  --version 0.1.0 \
+  --version 0.2.0 \
   --commit "$(git rev-parse --short HEAD)" \
   --build-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arch arm64 \
@@ -31,7 +31,7 @@ Both `gioui.org/app` (`v0.10.3`) and `fyne.io/systray` (`v1.12.2`) require **CGo
   --zip
 
 # Package a pre-built binary
-./packaging/macos/build-app.sh --bin dist/maiclock --arch amd64 --version 0.1.0 --out dist --dmg --zip
+./packaging/macos/build-app.sh --bin dist/maiclock --arch amd64 --version 0.2.0 --out dist --dmg --zip
 ```
 
 ### Flags
@@ -57,8 +57,8 @@ Both `gioui.org/app` (`v0.10.3`) and `fyne.io/systray` (`v1.12.2`) require **CGo
 - **Developer ID signing:** Set `APPLE_SIGN_IDENTITY="Developer ID Application: ..."` to sign with `--options runtime --timestamp`.
 - **Notarization hook (manual / release secret):** After signing and creating the `.zip` or `.dmg`, submit with:
   ```sh
-  xcrun notarytool submit dist/MAIClock-0.1.0-macos-arm64.dmg --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
-  xcrun stapler staple dist/MAIClock-0.1.0-macos-arm64.dmg
+  xcrun notarytool submit dist/MAIClock-0.2.0-macos-arm64.dmg --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+  xcrun stapler staple dist/MAIClock-0.2.0-macos-arm64.dmg
   ```
 
 ## GitHub Actions builds

@@ -1,9 +1,13 @@
 package ui
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +24,10 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"maiclock/assets"
 	"maiclock/internal/ipc"
 	"maiclock/internal/model"
+	"maiclock/internal/update"
 )
 
 const (
@@ -52,6 +58,26 @@ func NextRedrawInterval(tab TabID, st model.State) time.Duration {
 	return 0
 }
 
+// UpdateStatusKind identifies the current state of the GUI update check.
+type UpdateStatusKind int
+
+const (
+	UpdateIdle UpdateStatusKind = iota
+	UpdateChecking
+	UpdateUpToDate
+	UpdateAvailable
+	UpdateError
+)
+
+// UpdateStatus describes the latest update check state shown in the UI.
+type UpdateStatus struct {
+	Kind          UpdateStatusKind
+	LatestVersion string
+	ReleaseURL    string
+	Message       string
+	CheckedAt     time.Time
+}
+
 // ShellConfig configures a Shell instance.
 type ShellConfig struct {
 	Version       string
@@ -60,6 +86,9 @@ type ShellConfig struct {
 	OnCommand     func(cmd string, params any) error
 	OnCloseWindow func()
 	OnQuitDaemon  func()
+	CheckUpdate   func(ctx context.Context, currentVersion string) (update.Result, error)
+	OpenURL       func(rawURL string) error
+	OnInvalidate  func()
 }
 
 // Shell renders and handles interaction for MAIClock's pure-Gio window shell.
@@ -69,10 +98,19 @@ type Shell struct {
 	onCommand     func(cmd string, params any) error
 	onCloseWindow func()
 	onQuitDaemon  func()
+	checkUpdate   func(ctx context.Context, currentVersion string) (update.Result, error)
+	openURL       func(rawURL string) error
+	onInvalidate  func()
 
-	mu         sync.RWMutex
-	snap       ipc.StateSnapshot
-	snapMonoAt time.Time
+	logoOp  paint.ImageOp
+	hasLogo bool
+
+	mu                    sync.RWMutex
+	snap                  ipc.StateSnapshot
+	snapMonoAt            time.Time
+	updateStatus          UpdateStatus
+	updateBannerDismissed bool
+	loopCtx               context.Context
 
 	activeTab     TabID
 	menuOpen      bool
@@ -202,6 +240,13 @@ type Shell struct {
 	limitEditors             [4]widget.Editor
 	limitApplyBtn            widget.Clickable
 	autostartBtn             widget.Clickable
+	settingsCheckUpdateBtn   widget.Clickable
+	checkUpdateBtn           widget.Clickable
+	downloadUpdateBtn        widget.Clickable
+	bannerDownloadBtn        widget.Clickable
+	bannerDismissBtn         widget.Clickable
+	websiteBtn               widget.Clickable
+	githubBtn                widget.Clickable
 }
 
 // NewShell constructs a Shell with default state fallback and prebuilt key filters.
@@ -219,10 +264,21 @@ func NewShell(cfg ShellConfig) *Shell {
 		onCommand:     cfg.OnCommand,
 		onCloseWindow: cfg.OnCloseWindow,
 		onQuitDaemon:  cfg.OnQuitDaemon,
+		checkUpdate:   cfg.CheckUpdate,
+		openURL:       cfg.OpenURL,
+		onInvalidate:  cfg.OnInvalidate,
 		snap:          snap,
 		snapMonoAt:    time.Now(),
 		activeTab:     TabTimer,
 		keyFilters:    globalKeyFilters(),
+	}
+	if data, err := assets.LogoPNG(); err == nil {
+		if img, err := png.Decode(bytes.NewReader(data)); err == nil {
+			imgOp := paint.NewImageOp(img)
+			imgOp.Filter = paint.FilterLinear
+			s.logoOp = imgOp
+			s.hasLogo = true
+		}
 	}
 	s.list.Axis = layout.Vertical
 	s.initTimerTabWidgets()
@@ -234,6 +290,115 @@ func NewShell(cfg ShellConfig) *Shell {
 		s.version = "dev"
 	}
 	return s
+}
+
+// SetContext stores the active window lifecycle context used for manual update checks.
+func (s *Shell) SetContext(ctx context.Context) {
+	s.mu.Lock()
+	s.loopCtx = ctx
+	s.mu.Unlock()
+}
+
+// UpdateStatus returns the latest update check state.
+func (s *Shell) UpdateStatus() UpdateStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.updateStatus
+}
+
+// TriggerUpdateCheck checks GitHub Releases asynchronously if no check is already running.
+func (s *Shell) TriggerUpdateCheck(ctx context.Context) {
+	if ctx == nil {
+		s.mu.RLock()
+		ctx = s.loopCtx
+		s.mu.RUnlock()
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	s.mu.Lock()
+	if s.updateStatus.Kind == UpdateChecking {
+		s.mu.Unlock()
+		return
+	}
+	s.updateStatus = UpdateStatus{
+		Kind:    UpdateChecking,
+		Message: "Checking for updates…",
+	}
+	checkFn := s.checkUpdate
+	invalidate := s.onInvalidate
+	version := s.version
+	s.mu.Unlock()
+
+	if checkFn == nil {
+		checkFn = update.Check
+	}
+	if invalidate != nil {
+		invalidate()
+	}
+
+	go func() {
+		checkCtx, cancel := context.WithTimeout(ctx, update.DefaultTimeout)
+		defer cancel()
+		res, err := checkFn(checkCtx, version)
+		cur := update.NormalizeVersion(version)
+		if cur == "" {
+			cur = version
+		}
+		var next UpdateStatus
+		switch {
+		case errors.Is(err, update.ErrNoReleases):
+			next = UpdateStatus{
+				Kind:       UpdateUpToDate,
+				ReleaseURL: update.ReleasesURL,
+				Message:    fmt.Sprintf("Current version v%s (no newer release published)", cur),
+				CheckedAt:  time.Now(),
+			}
+		case err != nil:
+			next = UpdateStatus{
+				Kind:      UpdateError,
+				Message:   "Could not check for updates (" + err.Error() + ")",
+				CheckedAt: time.Now(),
+			}
+		case res.UpdateAvailable:
+			next = UpdateStatus{
+				Kind:          UpdateAvailable,
+				LatestVersion: res.LatestVersion,
+				ReleaseURL:    res.ReleaseURL,
+				Message:       fmt.Sprintf("Update available: v%s (you have v%s)", res.LatestVersion, cur),
+				CheckedAt:     res.CheckedAt,
+			}
+		default:
+			next = UpdateStatus{
+				Kind:          UpdateUpToDate,
+				LatestVersion: res.LatestVersion,
+				ReleaseURL:    res.ReleaseURL,
+				Message:       fmt.Sprintf("Up to date (v%s)", cur),
+				CheckedAt:     res.CheckedAt,
+			}
+		}
+
+		s.mu.Lock()
+		s.updateStatus = next
+		if next.Kind == UpdateAvailable {
+			s.updateBannerDismissed = false
+		}
+		s.mu.Unlock()
+		if invalidate != nil {
+			invalidate()
+		}
+	}()
+}
+
+func (s *Shell) openExternalURL(rawURL string) {
+	fn := s.openURL
+	if fn == nil {
+		fn = OpenURL
+	}
+	if err := fn(rawURL); err != nil {
+		s.recordError(err.Error())
+	}
 }
 
 // SetSnapshot updates the displayed daemon state snapshot (safe from IPC goroutines).
@@ -716,6 +881,19 @@ func (s *Shell) processClicks(gtx layout.Context) {
 	if s.addBtnClick.Clicked(gtx) {
 		s.handleAddAction()
 	}
+	if s.bannerDownloadBtn.Clicked(gtx) {
+		upd := s.UpdateStatus()
+		target := upd.ReleaseURL
+		if target == "" {
+			target = update.ReleasesURL
+		}
+		s.openExternalURL(target)
+	}
+	if s.bannerDismissBtn.Clicked(gtx) {
+		s.mu.Lock()
+		s.updateBannerDismissed = true
+		s.mu.Unlock()
+	}
 
 	overlays := [4]OverlayID{OverlaySettings, OverlayShortcuts, OverlayHelp, OverlayAbout}
 	for i := range s.menuItemClicks {
@@ -858,6 +1036,15 @@ func (s *Shell) layoutTopBar(gtx layout.Context, pal Palette, met Metrics, snap 
 	}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.layoutLogo(gtx, unit.Dp(26), unit.Dp(6), pal.Border)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !s.hasLogo {
+					return layout.Dimensions{}
+				}
+				return layout.Spacer{Width: unit.Dp(8)}.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.Start, 1, "MAIClock")
 			}),
 			layout.Rigid(layout.Spacer{Width: met.Gap}.Layout),
@@ -873,7 +1060,7 @@ func (s *Shell) layoutTopBar(gtx layout.Context, pal Palette, met Metrics, snap 
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Right: met.Gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return s.layoutPillButton(gtx, &s.stopSoundClick, true, pal.Danger, nrgba(0xFF, 0xFF, 0xFF, 0xFF), color.NRGBA{}, met, "Mute")
+					return s.layoutPillButton(gtx, &s.stopSoundClick, true, pal.Danger, nrgba(0xFF, 0xFF, 0xFF, 0xFF), color.NRGBA{}, met, "Stop Sound")
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -937,7 +1124,48 @@ func (s *Shell) layoutContent(gtx layout.Context, pal Palette, met Metrics, snap
 	}
 
 	return layout.UniformInset(met.OuterPad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		upd := s.UpdateStatus()
+		s.mu.RLock()
+		dismissed := s.updateBannerDismissed
+		s.mu.RUnlock()
+		showUpdateBanner := upd.Kind == UpdateAvailable && !dismissed
+
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !showUpdateBanner {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: met.Gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					cur := update.NormalizeVersion(s.version)
+					if cur == "" {
+						cur = s.version
+					}
+					msg := fmt.Sprintf("New version v%s available (current: v%s)", upd.LatestVersion, cur)
+					m := op.Record(gtx.Ops)
+					dims := layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: met.CardPad, Right: met.Gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								return s.paintText(gtx, s.shaper.Bold, met.Caption, pal.Text, text.Start, 2, msg)
+							}),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.layoutPillButton(gtx, &s.bannerDownloadBtn, true, pal.Accent, pal.AccentFg, pal.Accent, met, "Download")
+							}),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.layoutPillButton(gtx, &s.bannerDismissBtn, true, pal.Elevated, pal.TextMuted, pal.Border, met, "Dismiss")
+							}),
+						)
+					})
+					call := m.Stop()
+					sz := image.Point{X: gtx.Constraints.Max.X, Y: dims.Size.Y}
+					radius := gtx.Dp(met.CornerRadius)
+					fillRRect(gtx.Ops, sz, radius, pal.Surface)
+					strokeRRect(gtx.Ops, sz, radius, 1, pal.Accent)
+					call.Add(gtx.Ops)
+					return layout.Dimensions{Size: sz}
+				})
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if limitBanner == "" {
 					return layout.Dimensions{}
@@ -1023,6 +1251,26 @@ func (s *Shell) ensureItemClicks(n int) {
 		return
 	}
 	s.itemClicks = s.itemClicks[:n]
+}
+
+func (s *Shell) layoutLogo(gtx layout.Context, sizeDp, radiusDp unit.Dp, borderCol color.NRGBA) layout.Dimensions {
+	if !s.hasLogo {
+		return layout.Dimensions{}
+	}
+	px := gtx.Dp(sizeDp)
+	rad := gtx.Dp(radiusDp)
+	sz := image.Point{X: px, Y: px}
+	cgtx := gtx
+	cgtx.Constraints = layout.Exact(sz)
+	stack := clip.UniformRRect(image.Rectangle{Max: sz}, rad).Push(cgtx.Ops)
+	widget.Image{
+		Src:      s.logoOp,
+		Fit:      widget.Cover,
+		Position: layout.Center,
+	}.Layout(cgtx)
+	stack.Pop()
+	strokeRRect(cgtx.Ops, sz, rad, 1, borderCol)
+	return layout.Dimensions{Size: sz}
 }
 
 func (s *Shell) layoutBanner(gtx layout.Context, borderCol, bg, fg color.NRGBA, met Metrics, msg string) layout.Dimensions {

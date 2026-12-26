@@ -631,6 +631,49 @@ func TestConcurrentPlayerOperations(t *testing.T) {
 	}
 }
 
+func TestPlayLoopRepeatsUntilStopped(t *testing.T) {
+	t.Parallel()
+
+	fb := &fakeBackend{autoFinish: true}
+	tfs := &trackingFS{base: assets.FS(), backend: fb}
+	p := New(Config{FS: tfs, Backend: fb, IdleSuspendDelay: 25 * time.Millisecond})
+	p.pollInterval = 2 * time.Millisecond
+	defer func() { _ = p.Close() }()
+
+	if err := p.PlayLoop(SoundChime, 75, 15*time.Millisecond); err != nil {
+		t.Fatalf("PlayLoop err = %v", err)
+	}
+
+	waitUntil(t, time.Second, func() bool {
+		fb.mu.Lock()
+		n := len(fb.players)
+		fb.mu.Unlock()
+		return n >= 3
+	})
+
+	if !p.IsPlaying() {
+		t.Fatal("expected IsPlaying() to stay true across loop gaps")
+	}
+
+	p.Stop()
+	if p.IsPlaying() {
+		t.Fatal("expected IsPlaying() = false immediately after Stop()")
+	}
+
+	fb.mu.Lock()
+	countAtStop := len(fb.players)
+	fb.mu.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	fb.mu.Lock()
+	countLater := len(fb.players)
+	fb.mu.Unlock()
+	if countLater != countAtStop {
+		t.Fatalf("PlayLoop kept creating players after Stop: before=%d after=%d", countAtStop, countLater)
+	}
+
+	waitUntil(t, time.Second, func() bool { return p.IsBackendSuspended() })
+}
+
 func TestOtoIntegration(t *testing.T) {
 	if os.Getenv("MAICLOCK_TEST_AUDIO") != "1" {
 		t.Skip("set MAICLOCK_TEST_AUDIO=1 to run real audio device integration test")

@@ -249,12 +249,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 		IconICO:      icoIcon,
 		InitialState: initMenu,
 		Callbacks: tray.Callbacks{
-			OnOpenWindow:    func() { go func() { _, _ = d.Dispatch(ipc.CmdShow, nil) }() },
-			OnStartPreset:   func(idx int) { go d.startPresetTimer(idx) },
-			OnToggleTimers:  func() { go d.toggleTimersFromTray() },
-			OnResetFinished: func() { go d.resetFinishedTimers() },
-			OnStopSound:     func() { go func() { _, _ = d.Dispatch(ipc.CmdStopSound, nil) }() },
-			OnQuit:          func() { d.RequestShutdown() },
+			OnOpenWindow:      func() { go func() { _, _ = d.Dispatch(ipc.CmdShow, nil) }() },
+			OnStartPreset:     func(idx int) { go d.startPresetTimer(idx) },
+			OnToggleTimers:    func() { go d.toggleTimersFromTray() },
+			OnResetFinished:   func() { go d.resetFinishedTimers() },
+			OnStopSound:       func() { go func() { _, _ = d.Dispatch(ipc.CmdStopSound, nil) }() },
+			OnToggleAutostart: func() { go d.toggleAutostartFromTray() },
+			OnQuit:            func() { d.RequestShutdown() },
 		},
 	})
 
@@ -445,7 +446,7 @@ func (d *Daemon) processSchedulerEvent(ev scheduler.Event, shuttingDown bool) {
 		notice = notify.ForAlarmMissed(label, ev.Scheduled, use24h)
 	}
 	if !shuttingDown && (ev.Kind == scheduler.TimerFinished || ev.Kind == scheduler.AlarmFired) {
-		_ = d.playAlertSound(soundID, vol)
+		_ = d.playAlertSound(soundID, vol, true)
 		ms.SoundPlaying = d.player != nil && d.player.IsPlaying()
 	}
 
@@ -512,7 +513,7 @@ func (d *Daemon) applyStoppedEventLocked(ev scheduler.Event) {
 	}
 }
 
-func (d *Daemon) playAlertSound(soundID string, volume int) error {
+func (d *Daemon) playAlertSound(soundID string, volume int, loop bool) error {
 	if d.player == nil {
 		return nil
 	}
@@ -522,7 +523,13 @@ func (d *Daemon) playAlertSound(soundID string, volume int) error {
 	if _, err := audio.ResolveSoundID(soundID); err != nil {
 		return fmt.Errorf("%w: %v", model.ErrInvalid, err)
 	}
-	if err := d.player.Play(soundID, volume); err != nil {
+	var err error
+	if loop {
+		err = d.player.PlayLoop(soundID, volume, audio.DefaultLoopGap)
+	} else {
+		err = d.player.Play(soundID, volume)
+	}
+	if err != nil {
 		return err
 	}
 	if d.player.IsPlaying() {
@@ -592,9 +599,11 @@ func (d *Daemon) refreshTray() {
 
 func (d *Daemon) menuStateLocked() tray.MenuState {
 	ms := tray.MenuState{
-		WindowOpen:   d.windowOpen,
-		SoundPlaying: d.player != nil && d.player.IsPlaying(),
-		Presets:      d.state.Settings.Presets,
+		WindowOpen:         d.windowOpen,
+		SoundPlaying:       d.player != nil && d.player.IsPlaying(),
+		Autostart:          d.state.Settings.Autostart,
+		AutostartSupported: d.capabilitiesLocked().AutostartSupported,
+		Presets:            d.state.Settings.Presets,
 	}
 	for _, t := range d.state.Timers {
 		switch t.State {
@@ -707,7 +716,7 @@ func (d *Daemon) Dispatch(cmd string, rawParams json.RawMessage) (any, error) {
 		if p.Volume != nil {
 			vol = *p.Volume
 		}
-		if err := d.playAlertSound(p.SoundID, vol); err != nil {
+		if err := d.playAlertSound(p.SoundID, vol, false); err != nil {
 			return nil, err
 		}
 		d.refreshTray()
@@ -1477,6 +1486,23 @@ func (d *Daemon) resetFinishedTimers() {
 		st.Timers = e.Timers()
 		return nil
 	})
+}
+
+func (d *Daemon) toggleAutostartFromTray() {
+	d.mu.Lock()
+	s := d.state.Settings
+	d.mu.Unlock()
+	s.Autostart = !s.Autostart
+	raw, err := json.Marshal(s)
+	if err != nil {
+		if d.stderr != nil {
+			fmt.Fprintf(d.stderr, "%s: failed to encode autostart settings: %v\n", ExeName, err)
+		}
+		return
+	}
+	if _, err := d.Dispatch(ipc.CmdSettingsUpdate, raw); err != nil && d.stderr != nil {
+		fmt.Fprintf(d.stderr, "%s: failed to toggle autostart: %v\n", ExeName, err)
+	}
 }
 
 func formatPresetLabel(d time.Duration) string {

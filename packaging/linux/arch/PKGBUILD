@@ -1,10 +1,10 @@
-# Maintainer: MAIClock Contributors <noreply@maiclock.io>
+# Maintainer: Model AI <noreply@modelai.website>
 pkgname=maiclock
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Lightweight multi-timer desktop clock built with Go and Gio'
 arch=('x86_64' 'aarch64' 'riscv64')
-url='https://github.com/Abdullah-Hamad-Almousa/MAIClock'
+url='https://modelai.website'
 license=('custom:Proprietary')
 depends=(
   'glibc'

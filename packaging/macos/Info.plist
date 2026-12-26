@@ -19,9 +19,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>0.1.0</string>
+	<string>0.2.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© Model AI. All Rights Reserved.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>11.0</string>
 	<!-- Background daemon + menu bar tray item without a permanent Dock icon.

@@ -161,10 +161,13 @@ func runWindowSession(ctx context.Context, cfg ClientConfig, useAppMain bool) er
 				cancel()
 				signalClose()
 			},
+			OnInvalidate: w.Invalidate,
 		})
 
 		loopCtx, cancelLoop := context.WithCancel(ctx)
 		defer cancelLoop()
+		shell.SetContext(loopCtx)
+		shell.TriggerUpdateCheck(loopCtx)
 
 		var pendingTab atomic.Int32
 		pendingTab.Store(-1)

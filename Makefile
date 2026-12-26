@@ -11,7 +11,7 @@ GOFMT    ?= $(shell $(GO) env GOROOT)/bin/gofmt
 EXE      := maiclock
 BIN_DIR  ?= bin
 DIST_DIR ?= dist
-VERSION    ?= dev
+VERSION    ?= 0.2.0
 COMMIT     ?=
 BUILD_DATE ?=
 

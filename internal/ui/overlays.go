@@ -18,6 +18,7 @@ import (
 	"maiclock/internal/autostart"
 	"maiclock/internal/ipc"
 	"maiclock/internal/model"
+	"maiclock/internal/update"
 )
 
 var settingsSoundChoices = [3]soundChoice{
@@ -333,6 +334,23 @@ func (s *Shell) processSettingsClicks(gtx layout.Context) {
 	if s.autostartBtn.Clicked(gtx) {
 		s.ToggleSettingsAutostart()
 	}
+	if s.settingsCheckUpdateBtn.Clicked(gtx) || s.checkUpdateBtn.Clicked(gtx) {
+		s.TriggerUpdateCheck(nil)
+	}
+	if s.downloadUpdateBtn.Clicked(gtx) {
+		upd := s.UpdateStatus()
+		target := upd.ReleaseURL
+		if target == "" {
+			target = update.ReleasesURL
+		}
+		s.openExternalURL(target)
+	}
+	if s.websiteBtn.Clicked(gtx) {
+		s.openExternalURL(update.WebsiteURL)
+	}
+	if s.githubBtn.Clicked(gtx) {
+		s.openExternalURL(update.RepoURL)
+	}
 }
 
 func (s *Shell) layoutOverlay(gtx layout.Context, pal Palette, met Metrics, snap ipc.StateSnapshot) layout.Dimensions {
@@ -440,6 +458,41 @@ func (s *Shell) layoutSettingsOverlay(gtx layout.Context, pal Palette, met Metri
 
 	return s.settingsList.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 		kids := []layout.FlexChild{
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Start on Login")
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				supported := snap.Capabilities.AutostartSupported
+				canToggle := supported || settings.Autostart
+				label := "Off"
+				bg, fg, bdr := pal.Elevated, pal.Text, pal.Border
+				if settings.Autostart {
+					label = "On"
+					bg, fg, bdr = pal.Accent, pal.AccentFg, pal.Accent
+				}
+				if !canToggle {
+					label = "Unsupported"
+					bg, fg, bdr = pal.DisabledBg, pal.DisabledText, pal.Border
+				}
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return s.paintText(gtx, s.shaper.Regular, met.Body, pal.Text, text.Start, 2, "Start MAIClock automatically when you log in")
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.layoutPillButton(gtx, &s.autostartBtn, canToggle, bg, fg, bdr, met, label)
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				note := strings.TrimSpace(snap.Capabilities.AutostartNote)
+				if note == "" {
+					note = "Login autostart status is reported by the active MAIClock daemon (supported on Linux and FreeBSD XDG sessions, Windows HKCU Run, and macOS LaunchAgents)."
+				}
+				return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 4, note)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Theme")
 			}),
@@ -771,38 +824,42 @@ func (s *Shell) layoutSettingsOverlay(gtx layout.Context, pal Palette, met Metri
 			}),
 			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Startup (Autostart)")
+				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Version & Updates")
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				supported := snap.Capabilities.AutostartSupported
-				canToggle := supported || settings.Autostart
-				label := "Off"
-				bg, fg, bdr := pal.Elevated, pal.Text, pal.Border
-				if settings.Autostart {
-					label = "On"
-					bg, fg, bdr = pal.Accent, pal.AccentFg, pal.Accent
+				upd := s.UpdateStatus()
+				cur := update.NormalizeVersion(s.version)
+				if cur == "" {
+					cur = s.version
 				}
-				if !canToggle {
-					label = "Unsupported"
-					bg, fg, bdr = pal.DisabledBg, pal.DisabledText, pal.Border
+				statusText := fmt.Sprintf("Current version: v%s", cur)
+				statusCol := pal.TextMuted
+				if upd.Message != "" {
+					statusText = upd.Message
+					switch upd.Kind {
+					case UpdateAvailable:
+						statusCol = pal.Accent
+					case UpdateError:
+						statusCol = pal.Danger
+					}
+				}
+				checking := upd.Kind == UpdateChecking
+				btnLabel := "Check Now"
+				btnBg, btnFg, btnBdr := pal.Elevated, pal.Text, pal.Border
+				if checking {
+					btnLabel = "Checking…"
+					btnBg, btnFg = pal.DisabledBg, pal.DisabledText
 				}
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return s.paintText(gtx, s.shaper.Regular, met.Body, pal.Text, text.Start, 1, "Launch background daemon at login")
+						return s.paintText(gtx, s.shaper.Regular, met.Caption, statusCol, text.Start, 2, statusText)
 					}),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return s.layoutPillButton(gtx, &s.autostartBtn, canToggle, bg, fg, bdr, met, label)
+						return s.layoutPillButton(gtx, &s.settingsCheckUpdateBtn, !checking, btnBg, btnFg, btnBdr, met, btnLabel)
 					}),
 				)
-			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				note := strings.TrimSpace(snap.Capabilities.AutostartNote)
-				if note == "" {
-					note = "Login autostart status is reported by the active MAIClock daemon (supported on Linux and FreeBSD XDG sessions, Windows HKCU Run, and macOS LaunchAgents)."
-				}
-				return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 4, note)
 			}),
 		)
 
@@ -882,14 +939,16 @@ func (s *Shell) layoutHelpOverlay(gtx layout.Context, pal Palette, met Metrics) 
 }
 
 func (s *Shell) layoutAboutOverlay(gtx layout.Context, pal Palette, met Metrics) layout.Dimensions {
+	upd := s.UpdateStatus()
+	cur := update.NormalizeVersion(s.version)
+	if cur == "" {
+		cur = s.version
+	}
+
 	sections := []infoSection{
 		{
-			heading: fmt.Sprintf("MAIClock (Model AI Clock) %s", s.version),
-			body:    "A lightweight, RAM-first multi-timer desktop clock built with Go and pure Gio.",
-		},
-		{
 			heading: "Architecture & Privacy",
-			body:    "Uses a single-timer deadline scheduler for timers and alarms, timestamp-based recovery across restarts, and atomic versioned JSON storage under os.UserConfigDir()/maiclock. Runs completely offline with zero telemetry or network requests.",
+			body:    "Uses a single-timer deadline scheduler for timers and alarms, timestamp-based recovery across restarts, and atomic versioned JSON storage under os.UserConfigDir()/maiclock. Zero telemetry or tracking; the background daemon makes zero network requests, and the GUI only queries GitHub Releases to check for updates.",
 		},
 		{
 			heading: "Embedded Assets & Tooling",
@@ -900,7 +959,137 @@ func (s *Shell) layoutAboutOverlay(gtx layout.Context, pal Palette, met Metrics)
 			body:    "Supports Linux (amd64/arm64/riscv64), FreeBSD (amd64/arm64), macOS (arm64/amd64), and Windows (amd64/arm64). Linux amd64 Wayland/XWayland is verified interactively; native builds and smoke tests run per platform in CI.",
 		},
 	}
-	return s.layoutInfoSections(gtx, pal, met, sections)
+
+	return s.overlayList.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+		updateMsg := fmt.Sprintf("Current version: v%s", cur)
+		updateCol := pal.TextMuted
+		if upd.Message != "" {
+			updateMsg = upd.Message
+			switch upd.Kind {
+			case UpdateAvailable:
+				updateCol = pal.Accent
+			case UpdateError:
+				updateCol = pal.Danger
+			}
+		}
+		checking := upd.Kind == UpdateChecking
+		checkLabel := "Check Now"
+		checkBg, checkFg, checkBdr := pal.Elevated, pal.Text, pal.Border
+		if checking {
+			checkLabel = "Checking…"
+			checkBg, checkFg = pal.DisabledBg, pal.DisabledText
+		}
+
+		kids := []layout.FlexChild{
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.layoutLogo(gtx, unit.Dp(64), unit.Dp(14), pal.Border)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !s.hasLogo {
+							return layout.Dimensions{}
+						}
+						return layout.Spacer{Width: unit.Dp(12)}.Layout(gtx)
+					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.paintText(gtx, s.shaper.Bold, met.Title, pal.Text, text.Start, 1, "MAIClock")
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.paintText(gtx, s.shaper.Bold, met.Caption, pal.Accent, text.Start, 1, "Version "+s.version)
+							}),
+							layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 1, "Developed by Model AI")
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 1, "© Model AI. All Rights Reserved.")
+							}),
+						)
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return drawHairline(gtx, pal.Border)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Software Updates")
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.paintText(gtx, s.shaper.Regular, met.Caption, updateCol, text.Start, 3, updateMsg)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				btns := []layout.FlexChild{
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.layoutPillButton(gtx, &s.checkUpdateBtn, !checking, checkBg, checkFg, checkBdr, met, checkLabel)
+					}),
+				}
+				if upd.Kind == UpdateAvailable {
+					dlLabel := "Download v" + upd.LatestVersion
+					btns = append(btns,
+						layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return s.layoutPillButton(gtx, &s.downloadUpdateBtn, true, pal.Accent, pal.AccentFg, pal.Accent, met, dlLabel)
+						}),
+					)
+				}
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, btns...)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 1, "Development & Links")
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				details := fmt.Sprintf("Developer: Model AI\nWebsite: %s\nRepository: %s\nLicense: © Model AI. All Rights Reserved.",
+					update.WebsiteURL, update.RepoURL)
+				return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 6, details)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.layoutPillButton(gtx, &s.websiteBtn, true, pal.Elevated, pal.Text, pal.Border, met, "Website (modelai.website)")
+					}),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.layoutPillButton(gtx, &s.githubBtn, true, pal.Elevated, pal.Text, pal.Border, met, "GitHub Repository")
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return drawHairline(gtx, pal.Border)
+			}),
+			layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 3,
+					"A lightweight, RAM-first multi-timer desktop clock built with Go and pure Gio.")
+			}),
+		}
+
+		for _, sec := range sections {
+			entry := sec
+			kids = append(kids,
+				layout.Rigid(layout.Spacer{Height: met.Gap}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return s.paintText(gtx, s.shaper.Bold, met.Body, pal.Text, text.Start, 2, entry.heading)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return s.paintText(gtx, s.shaper.Regular, met.Caption, pal.TextMuted, text.Start, 12, entry.body)
+				}),
+			)
+		}
+
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
+	})
 }
 
 func (s *Shell) layoutInfoSections(gtx layout.Context, pal Palette, met Metrics, sections []infoSection) layout.Dimensions {

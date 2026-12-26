@@ -31,7 +31,7 @@ const (
 //
 //	-ldflags "-X maiclock/internal/app.version=1.2.3 -X maiclock/internal/app.commit=abc1234 -X maiclock/internal/app.buildDate=2026-01-01T00:00:00Z"
 var (
-	version   = "dev"
+	version   = "0.2.0"
 	commit    = ""
 	buildDate = ""
 )

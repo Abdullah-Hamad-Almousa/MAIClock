@@ -6,7 +6,7 @@
   <name>MAIClock</name>
   <summary>Lightweight multi-timer desktop clock</summary>
   <developer id="io.maiclock">
-    <name>MAIClock Contributors</name>
+    <name>Model AI</name>
   </developer>
   <description>
     <p>
@@ -23,7 +23,8 @@
     </ul>
   </description>
   <launchable type="desktop-id">maiclock.desktop</launchable>
-  <url type="homepage">https://github.com/Abdullah-Hamad-Almousa/MAIClock</url>
+  <url type="homepage">https://modelai.website</url>
+  <url type="vcs-browser">https://github.com/Abdullah-Hamad-Almousa/MAIClock</url>
   <provides>
     <binary>maiclock</binary>
   </provides>
@@ -33,6 +34,7 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.0" date="2026-12-26" />
     <release version="0.1.0" date="2026-11-24" />
   </releases>
 </component>

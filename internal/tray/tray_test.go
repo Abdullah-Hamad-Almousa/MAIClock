@@ -32,6 +32,7 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 		toggled     int
 		resetCount  int
 		stoppedSnd  int
+		autostarted int
 		quitCount   int
 	)
 	readyCh := make(chan struct{})
@@ -44,7 +45,8 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 		IconPNG: pngIcon,
 		IconICO: icoIcon,
 		InitialState: MenuState{
-			Presets: presets,
+			Presets:            presets,
+			AutostartSupported: true,
 		},
 		Callbacks: Callbacks{
 			OnReady: func() { close(readyCh) },
@@ -71,6 +73,11 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 			OnStopSound: func() {
 				mu.Lock()
 				stoppedSnd++
+				mu.Unlock()
+			},
+			OnToggleAutostart: func() {
+				mu.Lock()
+				autostarted++
 				mu.Unlock()
 			},
 			OnQuit: func() {
@@ -127,6 +134,9 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 	if snd, ok := findItem(snap, "Stop Alert Sound"); !ok || !snd.Disabled {
 		t.Errorf("stop sound item = %+v (ok=%v), want disabled", snd, ok)
 	}
+	if auto, ok := findItem(snap, "Start on Login"); !ok || auto.Disabled {
+		t.Errorf("autostart item = %+v (ok=%v), want enabled 'Start on Login'", auto, ok)
+	}
 
 	// Update state dynamically.
 	ctrl.UpdateState(MenuState{
@@ -136,6 +146,8 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 		EnabledAlarms:      3,
 		RunningStopwatches: 1,
 		SoundPlaying:       true,
+		Autostart:          true,
+		AutostartSupported: true,
 		Presets:            presets,
 	})
 
@@ -154,6 +166,9 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 	}
 	if snd, ok := findItem(snap, "Stop Alert Sound"); !ok || snd.Disabled {
 		t.Errorf("stop sound item should be enabled when SoundPlaying=true")
+	}
+	if auto, ok := findItem(snap, "✓ Start on Login"); !ok || auto.Disabled {
+		t.Errorf("autostart item = %+v (ok=%v), want enabled '✓ Start on Login'", auto, ok)
 	}
 
 	// Trigger clicks.
@@ -188,18 +203,25 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 	if !hb.TriggerClickByTitle("Stop Alert Sound") {
 		t.Fatal("failed to click Stop Alert Sound")
 	}
+	if !hb.TriggerClickByTitle("✓ Start on Login") {
+		t.Fatal("failed to click ✓ Start on Login")
+	}
 	if !hb.TriggerTap() {
 		t.Fatal("expected OnTapped callback to fire")
 	}
 
 	// Verify paused state label transition.
 	ctrl.UpdateState(MenuState{
-		PausedTimers: 1,
-		Presets:      presets,
+		PausedTimers:       1,
+		AutostartSupported: false,
+		Presets:            presets,
 	})
 	snap = hb.Snapshot()
 	if toggle, ok := findItem(snap, "Resume Paused Timers"); !ok || toggle.Disabled {
 		t.Errorf("expected enabled 'Resume Paused Timers', got %+v (ok=%v)", toggle, ok)
+	}
+	if auto, ok := findItem(snap, "Start on Login (Unsupported)"); !ok || !auto.Disabled {
+		t.Errorf("expected disabled 'Start on Login (Unsupported)', got %+v (ok=%v)", auto, ok)
 	}
 
 	if !hb.TriggerClickByTitle("Quit MAIClock") {
@@ -210,15 +232,15 @@ func TestControllerMenuAndUpdates(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		mu.Lock()
-		done := opened == 2 && len(presetCalls) == 2 && toggled == 1 && resetCount == 1 && stoppedSnd == 1 && quitCount == 1
+		done := opened == 2 && len(presetCalls) == 2 && toggled == 1 && resetCount == 1 && stoppedSnd == 1 && autostarted == 1 && quitCount == 1
 		mu.Unlock()
 		if done {
 			break
 		}
 		if time.Now().After(deadline) {
 			mu.Lock()
-			t.Fatalf("callbacks not all received: opened=%d presets=%v toggled=%d reset=%d sound=%d quit=%d",
-				opened, presetCalls, toggled, resetCount, stoppedSnd, quitCount)
+			t.Fatalf("callbacks not all received: opened=%d presets=%v toggled=%d reset=%d sound=%d autostart=%d quit=%d",
+				opened, presetCalls, toggled, resetCount, stoppedSnd, autostarted, quitCount)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

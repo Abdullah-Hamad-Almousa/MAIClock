@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 BIN_PATH=""
 ARCH=""
-VERSION="0.1.0"
+VERSION="0.2.0"
 OUT_FILE=""
 
 usage() {
