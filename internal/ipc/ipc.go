@@ -272,8 +272,9 @@ func (s *Server) Broadcast(ev NotificationEvent) {
 	}
 }
 
-// Close stops accepting new connections, closes active clients, and removes
-// runtime metadata and any Unix socket file.
+// Close stops accepting new connections, closes idle and subscriber connections,
+// lets in-flight requests finish writing their responses, and removes runtime
+// metadata and any Unix socket file.
 func (s *Server) Close() error {
 	var closeErr error
 	s.quitOnce.Do(func() {
@@ -381,6 +382,14 @@ func (s *Server) handleConn(conn net.Conn) {
 		s.serveSubscriber(conn)
 		return
 	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.conns, conn)
+	s.mu.Unlock()
 
 	data, herr := s.handler(req.Command, req.Params)
 	var resp Response

@@ -366,3 +366,66 @@ func TestSubscribeAndBroadcast(t *testing.T) {
 		t.Fatal("subscription channel did not close after closeSub")
 	}
 }
+
+func TestServerCloseWaitsForInFlightHandlerResponse(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	closeDone := make(chan error, 1)
+	var srv *Server
+	var err error
+	srv, err = NewServer(ServerConfig{
+		Dir: dir,
+		Handler: func(cmd string, _ json.RawMessage) (any, error) {
+			if cmd != CmdQuit {
+				return nil, fmt.Errorf("%w: unexpected command %q", model.ErrInvalid, cmd)
+			}
+			go func() {
+				closeDone <- srv.Close()
+			}()
+			deadline := time.Now().Add(time.Second)
+			for {
+				srv.mu.Lock()
+				closed := srv.closed
+				srv.mu.Unlock()
+				if closed {
+					break
+				}
+				if time.Now().After(deadline) {
+					return nil, errors.New("timed out waiting for server Close to begin")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			return map[string]bool{"quitting": true}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewServer error = %v", err)
+	}
+	defer srv.Close()
+
+	c, err := Dial(dir)
+	if err != nil {
+		t.Fatalf("Dial error = %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	var out map[string]bool
+	if err := c.Call(ctx, CmdQuit, nil, &out); err != nil {
+		t.Fatalf("Call(CmdQuit) error = %v", err)
+	}
+	if !out["quitting"] {
+		t.Fatalf("out = %+v, want quitting=true", out)
+	}
+
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("srv.Close error = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("srv.Close did not finish after CmdQuit response")
+	}
+}
